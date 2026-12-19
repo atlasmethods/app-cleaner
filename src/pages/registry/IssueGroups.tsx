@@ -1,3 +1,4 @@
+// Issue groups for the registry page.
 import { useState } from 'react';
 import type { Issue } from '../../api/registry_cleaner';
 import { Card } from '../../components/Card';
@@ -25,7 +26,6 @@ function Badge({ children, tone }: { children: string; tone: 'warn' | 'muted' })
   );
 }
 
-/** Issues grouped by category, each group and each row with its own checkbox. */
 export function IssueGroups({ groups, selected, onChange, disabled }: Props) {
   const [limits, setLimits] = useState<Record<string, number>>({});
   return (

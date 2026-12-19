@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::system`. */
+// Mirrors `sweep_core::features::system`.
 export const SYSTEM_METHODS = ['system.app_info', 'system.open_data_dir'] as const;
 
 export interface AppInfo {

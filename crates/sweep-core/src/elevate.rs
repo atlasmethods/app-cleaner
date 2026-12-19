@@ -1,19 +1,4 @@
-//! Privilege elevation for the few operations that need administrator rights
-//! (package managers, driver installs, machine-wide uninstallers).
-//!
-//! - [`is_elevated`]: is the current process already root / an elevated administrator?
-//! - [`run_privileged`]: run a program with administrator rights through
-//!   [`Ctx::runner`](crate::ctx::Ctx), wrapping it in the platform's own authorization
-//!   dialog when we are not elevated:
-//!   - Linux: `pkexec <program> <args...>` (polkit)
-//!   - macOS: `osascript -e 'do shell script "<escaped command>" with administrator privileges'`
-//!   - Windows: `powershell ... Start-Process -Verb RunAs -Wait -PassThru` around
-//!     `cmd.exe /c` so the elevated program's output can be captured through a temp file.
-//!
-//! The wrapper is chosen from `ctx.env.os` (not `cfg!`), so all three variants are
-//! unit-tested on any host with a `MockRunner`. The program's own exit status is returned
-//! in the [`CmdOutput`]; only "no way to elevate" and "the user declined the dialog" are
-//! errors (`PermissionDenied`).
+// Privilege elevation for the few operations that need administrator rights (package managers, driver installs, machine-wide uninstallers).
 
 use std::cell::Cell;
 
@@ -30,7 +15,6 @@ thread_local! {
     static OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-/// Run `f` with [`is_elevated`] forced to `elevated` on this thread (tests only).
 #[cfg(any(test, feature = "testutil"))]
 pub fn with_elevation<T>(elevated: bool, f: impl FnOnce() -> T) -> T {
     struct Restore(Option<bool>);
@@ -43,7 +27,6 @@ pub fn with_elevation<T>(elevated: bool, f: impl FnOnce() -> T) -> T {
     f()
 }
 
-/// True when the process runs as root (unix) or with an elevated token (Windows).
 pub fn is_elevated() -> bool {
     if let Some(v) = OVERRIDE.with(|o| o.get()) {
         return v;
@@ -53,7 +36,6 @@ pub fn is_elevated() -> bool {
 
 #[cfg(unix)]
 fn real_is_elevated() -> bool {
-    // SAFETY: geteuid has no preconditions and cannot fail.
     unsafe { libc::geteuid() == 0 }
 }
 
@@ -64,8 +46,6 @@ fn real_is_elevated() -> bool {
         GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-    // SAFETY: plain Win32 calls on our own process token; the handle is closed below and
-    // the output buffer is a correctly sized TOKEN_ELEVATION.
     unsafe {
         let mut token: HANDLE = std::ptr::null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
@@ -90,7 +70,6 @@ fn real_is_elevated() -> bool {
     false
 }
 
-/// Run `program args...` with administrator rights (see the module docs).
 pub fn run_privileged(ctx: &Ctx, program: &str, args: &[&str]) -> Result<CmdOutput> {
     if is_elevated() {
         return ctx.runner.run(program, args);
@@ -101,8 +80,6 @@ pub fn run_privileged(ctx: &Ctx, program: &str, args: &[&str]) -> Result<CmdOutp
         Os::Windows => run_windows_runas(ctx, program, args),
     }
 }
-
-// ---------------------------------------------------------------- Linux
 
 fn run_pkexec(ctx: &Ctx, program: &str, args: &[&str]) -> Result<CmdOutput> {
     if ctx.runner.which("pkexec").is_none() {
@@ -126,9 +103,6 @@ fn run_pkexec(ctx: &Ctx, program: &str, args: &[&str]) -> Result<CmdOutput> {
     }
 }
 
-// ---------------------------------------------------------------- macOS
-
-/// POSIX shell quoting: bare when safe, otherwise single-quoted with `'` -> `'\''`.
 pub fn shell_quote(s: &str) -> String {
     let safe = !s.is_empty()
         && s.chars()
@@ -140,7 +114,6 @@ pub fn shell_quote(s: &str) -> String {
     }
 }
 
-/// Escape text for use inside an AppleScript double-quoted string literal.
 pub fn applescript_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     for c in s.chars() {
@@ -156,7 +129,6 @@ pub fn applescript_escape(s: &str) -> String {
     out
 }
 
-/// The AppleScript run by `osascript -e`, for `program args...`.
 pub fn macos_admin_script(program: &str, args: &[&str]) -> String {
     let mut cmd = shell_quote(program);
     for a in args {
@@ -170,7 +142,6 @@ pub fn macos_admin_script(program: &str, args: &[&str]) -> String {
     )
 }
 
-/// `execution error: ... (3)` -> `Some(3)`.
 fn trailing_paren_number(s: &str) -> Option<i32> {
     let t = s.trim_end();
     let t = t.strip_suffix(')')?;
@@ -190,8 +161,6 @@ fn run_osascript(ctx: &Ctx, program: &str, args: &[&str]) -> Result<CmdOutput> {
         return Err(ApiError::permission_denied(MSG_CANCELLED));
     }
     match code {
-        // `do shell script` failed with the command's own exit status; the message before it
-        // is the command's (merged) output.
         Some(n) if n > 0 => {
             let body = err
                 .rsplit_once('(')
@@ -213,22 +182,17 @@ fn run_osascript(ctx: &Ctx, program: &str, args: &[&str]) -> Result<CmdOutput> {
     }
 }
 
-// ---------------------------------------------------------------- Windows
-
-/// Marker written to stderr by the PowerShell wrapper when the UAC prompt is declined.
 pub const WIN_CANCEL_MARKER: &str = "CLEARSWEEP_ELEVATION_CANCELLED";
 
 fn ps_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-/// Characters that cannot be quoted safely inside a `cmd.exe /c "..."` line.
 fn cmd_unsafe(s: &str) -> bool {
     s.chars()
         .any(|c| matches!(c, '"' | '%' | '\n' | '\r' | '\0'))
 }
 
-/// The `cmd.exe` command line: every token quoted, output redirected to `out`.
 pub fn windows_cmd_line(program: &str, args: &[&str], out: &str) -> Result<String> {
     for t in std::iter::once(&program).chain(args.iter()).chain([&out]) {
         if cmd_unsafe(t) {
@@ -245,7 +209,6 @@ pub fn windows_cmd_line(program: &str, args: &[&str], out: &str) -> Result<Strin
     Ok(line)
 }
 
-/// The PowerShell script that elevates `cmd.exe` with the given command line.
 pub fn windows_runas_script(cmd_line: &str, out: &str) -> String {
     format!(
         "$ErrorActionPreference = 'Stop'\n\
@@ -264,7 +227,6 @@ pub fn windows_runas_script(cmd_line: &str, out: &str) -> String {
     )
 }
 
-/// Standard base64.
 pub fn base64(bytes: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -288,7 +250,6 @@ pub fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// `-EncodedCommand` payload: base64 of the UTF-16LE script.
 pub fn powershell_encode(script: &str) -> String {
     let bytes: Vec<u8> = script
         .encode_utf16()
@@ -297,7 +258,6 @@ pub fn powershell_encode(script: &str) -> String {
     base64(&bytes)
 }
 
-/// Inverse of [`powershell_encode`] (used to inspect the scripts we generate in tests).
 pub fn powershell_decode(b64: &str) -> Option<String> {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let vals: Vec<u32> = b64
@@ -385,7 +345,6 @@ mod tests {
     fn real_is_elevated_matches_euid_on_unix() {
         #[cfg(unix)]
         assert_eq!(real_is_elevated(), unsafe { libc::geteuid() } == 0);
-        // The override is restored after with_elevation.
         let before = is_elevated();
         with_elevation(!before, || assert_eq!(is_elevated(), !before));
         assert_eq!(is_elevated(), before);
@@ -486,7 +445,6 @@ mod tests {
         assert_eq!(applescript_escape(r#"a"b"#), r#"a\"b"#);
         assert_eq!(applescript_escape(r"a\b"), r"a\\b");
         assert_eq!(applescript_escape("a\nb"), "a\\nb");
-        // Backslash is escaped before the quote it precedes is, so `\"` cannot break out.
         assert_eq!(applescript_escape(r#"\""#), r#"\\\""#);
     }
 
@@ -497,7 +455,6 @@ mod tests {
             s,
             "do shell script \"softwareupdate -i 'macOS Sonoma 14.5-23F79' 2>&1\" with administrator privileges"
         );
-        // A hostile label cannot terminate either quoting layer.
         let s = macos_admin_script("softwareupdate", &["-i", "x'; rm -rf ~; echo \"y"]);
         assert_eq!(
             s,
@@ -553,7 +510,6 @@ mod tests {
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foob"), "Zm9vYg==");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
-        // PowerShell's own documented example: "dir" -> ZABpAHIA
         assert_eq!(powershell_encode("dir"), "ZABpAHIA");
     }
 
@@ -596,7 +552,6 @@ mod tests {
     #[test]
     fn windows_wraps_in_powershell_runas() {
         let m = MockRunner::new();
-        // The temp file name is random, so script the reply for any arguments.
         m.on_any_args("powershell", CmdOutput::ok("Exported 3 drivers\n"));
         let c = ctx_for(Os::Windows, &m);
         let out = with_elevation(false, || {
@@ -640,7 +595,6 @@ mod tests {
             .unwrap_err();
         assert_eq!(e.code, ErrorCode::PermissionDenied);
         assert_eq!(e.message, "Authorization was cancelled");
-        // A program that itself exits 1223 (no marker) is passed through.
         let m = MockRunner::new();
         m.on_any_args("powershell", CmdOutput::failed(1223, "x"));
         let c = ctx_for(Os::Windows, &m);

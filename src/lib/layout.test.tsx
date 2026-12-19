@@ -1,3 +1,4 @@
+// Tests for the wide layout hook.
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { _resetLayoutForTests, getCompactMode, setCompactMode, useWideLayout, WIDE_QUERY } from './layout';

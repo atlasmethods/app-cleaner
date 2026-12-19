@@ -1,7 +1,4 @@
-//! System information (fully implemented; the end-to-end example feature).
-//!
-//! Methods:
-//! - `sysinfo.get`: OS, CPU, memory, disks and uptime snapshot.
+// System information (fully implemented; the end-to-end example feature).
 
 use ::sysinfo as si;
 use serde::{Deserialize, Serialize};
@@ -42,16 +39,13 @@ pub struct OsInfo {
 #[serde(rename_all = "camelCase")]
 pub struct CpuInfo {
     pub brand: String,
-    /// Logical cores.
     pub cores: u32,
-    /// Average utilisation, 0..=100.
     pub usage: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryInfo {
-    /// Bytes.
     pub total: u64,
     pub used: u64,
 }
@@ -61,13 +55,11 @@ pub struct MemoryInfo {
 pub struct DiskInfo {
     pub name: String,
     pub mount: String,
-    /// Bytes.
     pub total: u64,
     pub available: u64,
     pub fs: String,
 }
 
-/// Collect a snapshot. CPU usage needs two samples, so this takes ~200ms.
 pub fn collect() -> SysInfo {
     let mut sys = si::System::new();
     sys.refresh_cpu_usage();
@@ -136,7 +128,6 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let ctx = Ctx::test(d.path(), MockRunner::new());
         let v = dispatch(&ctx, "sysinfo.get", Value::Null, &Job::detached()).unwrap();
-        // camelCase on the wire
         assert!(v.get("uptimeSecs").is_some());
         assert!(v["os"].get("hostname").is_some());
         let info: SysInfo = serde_json::from_value(v).unwrap();

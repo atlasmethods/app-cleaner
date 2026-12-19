@@ -1,3 +1,4 @@
+// Tests for merging health reports.
 import { describe, expect, it } from 'vitest';
 import type { CleanReport, RuleClean } from '../api/cleaner';
 import { blockedApps, blockedRuleIds, mergeReports } from './mergeReports';

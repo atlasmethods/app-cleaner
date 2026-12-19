@@ -1,21 +1,4 @@
-//! Duplicate finder: locate files that are copies of each other, choose which copies
-//! to remove, and delete them without ever removing the last copy.
-//!
-//! Methods (JSON, camelCase):
-//! - `duplicates.scan { paths, excludePaths?, matchBy: {name,size,modified,content},
-//!   minSize?, maxSize?, includeHidden=false, includeSystem=false, skipZeroByte=true,
-//!   followLinks=false }` -> `{scanId, groups: [{groupId, key, files, wastedBytes}],
-//!   totalGroups, totalFiles, wastedBytes, scannedFiles, errors, durationMs}`
-//! - `duplicates.groups { scanId, offset, limit }` -> further groups of a scan
-//! - `duplicates.auto_select { scanId, rule, folder? }` -> paths to remove per group; at
-//!   least one file per group is always left out
-//! - `duplicates.delete { scanId, paths }` -> per-path results
-//! - `duplicates.export { scanId, format: "csv"|"txt" }` -> `{format, filename, text}`
-//!
-//! Content matching narrows by size, then a 4 KiB head + 4 KiB tail hash, then a full
-//! streaming BLAKE3. Several names of one file (hard links) count as ONE file, and
-//! symbolic links are never candidates, so a file is never reported as a duplicate of
-//! itself. A walk stays on the filesystem of each scanned folder.
+// Duplicate finder: locate files that are copies of each other, choose which copies to remove, and delete them without ever removing the last copy.
 
 pub mod engine;
 #[cfg(test)]
@@ -43,7 +26,6 @@ use crate::safety::{self, io_message, is_within, ExcludeSet, SafeDeleter, Safety
 
 use engine::{Group, MatchBy, Options};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "duplicates.scan",
     "duplicates.groups",
@@ -60,7 +42,6 @@ pub fn register(r: &mut Registry) {
     r.add("duplicates.export", export);
 }
 
-/// Groups returned inline by `duplicates.scan`; the rest come from `duplicates.groups`.
 const INLINE_GROUPS: usize = 2000;
 pub const MAX_SCANS: usize = 3;
 
@@ -90,8 +71,6 @@ fn totals(groups: &[Group]) -> (usize, usize, u64) {
         groups.iter().map(|g| g.wasted_bytes).sum(),
     )
 }
-
-// ---------------------------------------------------------------- scan
 
 fn default_true() -> bool {
     true
@@ -163,8 +142,6 @@ fn scan(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
         }
     }
 
-    // The user's global exclusion list applies to the search too, so an excluded file is
-    // never offered for deletion. Fails closed on a bad pattern.
     let s = settings::load(ctx);
     let mut patterns: Vec<String> = s.exclude.iter().map(|e| e.pattern.clone()).collect();
     patterns.extend(p.exclude_paths.iter().cloned());
@@ -209,8 +186,6 @@ fn scan(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     Ok(out)
 }
 
-// ---------------------------------------------------------------- groups
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GroupsParams {
@@ -236,8 +211,6 @@ fn groups(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     }))
 }
 
-// ---------------------------------------------------------------- auto select
-
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Rule {
@@ -255,10 +228,6 @@ struct AutoParams {
     folder: Option<String>,
 }
 
-/// Paths of `group` to remove under `rule`. Ties are broken by the shorter, then the
-/// alphabetically first path, so the outcome is deterministic. At least one file is
-/// always left out; a group the rule cannot decide (`KeepInFolder` with no copy inside the
-/// folder) yields nothing.
 pub fn select_in_group(group: &Group, rule: Rule, folder: Option<&Path>) -> Vec<String> {
     let files = &group.files;
     let tie = |a: &engine::DupFile, b: &engine::DupFile| {
@@ -296,7 +265,7 @@ pub fn select_in_group(group: &Group, rule: Rule, folder: Option<&Path>) -> Vec<
         }
     };
     if selected.len() >= files.len() {
-        return Vec::new(); // never select every member
+        return Vec::new();
     }
     selected
 }
@@ -334,8 +303,6 @@ fn auto_select(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     Ok(json!({"groups": out, "count": count, "bytes": bytes}))
 }
 
-// ---------------------------------------------------------------- delete
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DeleteParams {
@@ -353,7 +320,6 @@ pub struct DeleteResult {
     pub bytes: u64,
 }
 
-/// Is the file still a regular file with the size and modification time the scan saw?
 fn unchanged(f: &engine::DupFile) -> bool {
     match fs::symlink_metadata(&f.path) {
         Ok(m) => m.file_type().is_file() && m.len() == f.bytes && mtime_secs(&m) == f.modified,
@@ -361,7 +327,6 @@ fn unchanged(f: &engine::DupFile) -> bool {
     }
 }
 
-/// Current full hash of a file, or why it could not be computed.
 fn current_hash(path: &str, job: &Job) -> std::result::Result<String, String> {
     match engine::hash_file(Path::new(path), job, |_| {}) {
         Ok(h) => Ok(h.to_hex().to_string()),
@@ -385,7 +350,6 @@ fn delete(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     let scan = get_scan(ctx, &p.scan_id)?;
     let mut data = lock(&scan);
 
-    // ---- validate the whole request before touching anything
     let mut index: HashMap<&str, usize> = HashMap::new();
     for (gi, g) in data.groups.iter().enumerate() {
         for f in &g.files {
@@ -415,7 +379,6 @@ fn delete(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
         }
     }
 
-    // ---- delete group by group, re-verifying against a surviving copy
     let s = settings::load(ctx);
     let excludes = ExcludeSet::from_settings(&ctx.env, &s)?;
     let safety = Arc::new(Safety::new(&ctx.env, excludes));
@@ -446,7 +409,6 @@ fn delete(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
             }
         };
 
-        // A copy that is guaranteed to remain must still be there and still be equal.
         let survivor_hash: Option<String> = if content {
             let want = g.key.hash.as_deref().unwrap_or_default();
             g.files
@@ -560,7 +522,6 @@ fn delete(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
         }
     }
 
-    // ---- forget what is gone; a group with one copy left is no longer a duplicate
     for g in data.groups.iter_mut() {
         g.files.retain(|f| !removed.contains(&f.path));
         g.wasted_bytes = engine::wasted_of(&g.files);
@@ -577,8 +538,6 @@ fn delete(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
         "wastedBytes": wasted,
     }))
 }
-
-// ---------------------------------------------------------------- export
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -609,7 +568,6 @@ fn csv_field(s: &str) -> String {
     }
 }
 
-/// CSV: `group,wasted_bytes,path,bytes,modified` (one row per file, RFC 4180 quoting).
 pub fn render_csv(groups: &[Group]) -> String {
     let mut out = String::from("group,wasted_bytes,path,bytes,modified\r\n");
     for (i, g) in groups.iter().enumerate() {
@@ -627,7 +585,6 @@ pub fn render_csv(groups: &[Group]) -> String {
     out
 }
 
-/// Plain text: one block per group.
 pub fn render_txt(groups: &[Group]) -> String {
     let mut out = String::new();
     let wasted: u64 = groups.iter().map(|g| g.wasted_bytes).sum();

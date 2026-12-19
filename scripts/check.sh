@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Full local verification. Set SKIP_E2E=1 to skip the Playwright step and SKIP_DESKTOP=1 to skip the
-# real-webview desktop smoke test (which also needs WebKitWebDriver and xvfb-run).
+# Full local verification.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,7 +24,6 @@ else
   step "skipping the mount-based wiper / disk analyzer tests (they need root)"
 fi
 
-# Real dpkg/apt tests: install and remove a dummy package, so root on a Debian-family system only.
 if [ "$(id -u)" = 0 ] && command -v dpkg >/dev/null 2>&1; then
   step "cargo test (real dpkg/apt integration tests: --ignored real_)"
   cargo test -p sweep-core -- --ignored real_ --skip real_chromium
@@ -33,8 +31,6 @@ else
   echo "(skipping the real dpkg/apt tests: needs root and dpkg)"
 fi
 
-# Real Chromium profile with an unpacked extension (browser plugins). Needs the pre-installed
-# Chromium under /opt/pw-browsers; runs it headless and lists the resulting profile.
 if ls /opt/pw-browsers/chromium-*/chrome-linux/chrome >/dev/null 2>&1; then
   step "cargo test (real Chromium profile: --ignored real_chromium)"
   cargo test -p sweep-core --lib -- --ignored real_chromium
@@ -82,7 +78,6 @@ fi
 if [[ "${SKIP_DESKTOP:-0}" == "1" ]]; then
   step "desktop smoke test (skipped: SKIP_DESKTOP=1)"
 elif command -v WebKitWebDriver >/dev/null 2>&1 && command -v xvfb-run >/dev/null 2>&1; then
-  # The embedded frontend is compiled in (custom-protocol), so this must come after `pnpm build`.
   step "cargo build -p clearsweep-desktop --features custom-protocol"
   CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}" cargo build -p clearsweep-desktop --features custom-protocol
   step "desktop smoke test (real WebKit webview under xvfb: every page, IPC progress + cancel, browser fallback)"

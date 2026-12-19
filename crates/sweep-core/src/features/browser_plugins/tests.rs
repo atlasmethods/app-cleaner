@@ -1,5 +1,4 @@
-//! Browser plugin tests: Chromium Preferences editing, Firefox extensions.json + mozLz4,
-//! running-browser refusal, backups.
+// Browser plugin tests: Chromium Preferences editing, Firefox extensions.json + mozLz4, running-browser refusal, backups.
 
 use serde_json::{json, Value};
 use std::fs;
@@ -36,16 +35,14 @@ fn read_json(p: &Path) -> Value {
     serde_json::from_str(&fs::read_to_string(p).unwrap()).unwrap()
 }
 
-// ---------------------------------------------------------------- Chromium fixture
-
-const ID_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; // in Preferences, new format
-const ID_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"; // in Preferences, old `state` format, disabled
-const ID_C: &str = "cccccccccccccccccccccccccccccccc"; // Secure Preferences only
-const ID_D: &str = "dddddddddddddddddddddddddddddddd"; // component (skipped)
-const ID_E: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"; // policy
-const ID_F: &str = "ffffffffffffffffffffffffffffffff"; // unpacked, absolute path
-const ID_G: &str = "gggggggggggggggggggggggggggggggg"; // theme
-const ID_H: &str = "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"; // disabled with array reasons + permissions bit
+const ID_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const ID_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const ID_C: &str = "cccccccccccccccccccccccccccccccc";
+const ID_D: &str = "dddddddddddddddddddddddddddddddd";
+const ID_E: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const ID_F: &str = "ffffffffffffffffffffffffffffffff";
+const ID_G: &str = "gggggggggggggggggggggggggggggggg";
+const ID_H: &str = "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh";
 
 struct Chrome {
     profile: PathBuf,
@@ -72,7 +69,6 @@ fn chrome_fixture(c: &Ctx) -> Chrome {
     let ch = Chrome {
         profile: profile.clone(),
     };
-    // A: name via __MSG_, key in the messages file with different case
     manifest(
         &ch.ext(ID_A).join("1.2.3_0"),
         r#"{"name":"__MSG_extName__","version":"1.2.3","description":"__MSG_extdesc__","default_locale":"en","manifest_version":3}"#,
@@ -81,7 +77,6 @@ fn chrome_fixture(c: &Ctx) -> Chrome {
         &ch.ext(ID_A).join("1.2.3_0/_locales/en/messages.json"),
         r#"{"extNAME":{"message":"Ad Blocker Pro"},"EXTDESC":{"message":"Blocks ads"}}"#,
     );
-    // B: manifest with comments and a BOM
     manifest(
         &ch.ext(ID_B).join("2.0_0"),
         "\u{feff}{\n // a comment\n \"name\": \"Old Format Ext\", /* inline */ \"version\": \"2.0\"\n}",
@@ -257,7 +252,6 @@ fn chromium_disable_and_enable_preserve_every_other_key() {
     restored["extensions"]["settings"][ID_A]["state"] = json!(1);
     assert_eq!(read_json(&ch.prefs()), restored);
 
-    // old format: state 0 -> enable sets state 1; disable_reasons array format is kept as array
     call(
         &c,
         "browser_plugins.set_enabled",
@@ -288,7 +282,6 @@ fn chromium_array_reasons_and_other_disable_reasons() {
         .as_object()
         .unwrap()
         .clone();
-    // still disabled for a permissions reason after removing the user-action bit
     let err = chromium::apply_enabled_to_entry(&mut e, true).unwrap_err();
     assert_eq!(err.code, ErrorCode::Unsupported);
     let mut e = json!({"disable_reasons": [1], "x": 5})
@@ -325,7 +318,6 @@ fn chromium_secure_preferences_entries_are_never_edited() {
     assert!(e.message.contains("protects extension settings"));
     assert_eq!(fs::read(ch.prefs()).unwrap(), p_bytes);
     assert_eq!(fs::read(ch.secure()).unwrap(), s_bytes);
-    // policy-installed too
     assert!(call(
         &c,
         "browser_plugins.set_enabled",
@@ -333,7 +325,6 @@ fn chromium_secure_preferences_entries_are_never_edited() {
     )
     .is_err());
     assert_eq!(fs::read(ch.prefs()).unwrap(), p_bytes);
-    // no backup folder is left behind by a refused change
     assert!(
         !c.env.data_dir.join("backups").exists()
             || fs::read_dir(c.env.data_dir.join("backups"))
@@ -384,7 +375,6 @@ fn a_running_browser_blocks_changes_with_a_clear_message() {
     assert!(e.message.starts_with("Close Google Chrome first"));
     assert_eq!(fs::read(ch.prefs()).unwrap(), before);
     assert!(ch.ext(ID_A).exists());
-    // listing still works and says so
     let v = call(&c, "browser_plugins.list", json!({})).unwrap();
     assert_eq!(plugin(&v, ID_A)["running"], true);
 }
@@ -486,7 +476,6 @@ fn chromium_remove_of_a_secure_entry_removes_only_the_directory() {
         .contains("clear it the next time"));
     assert_eq!(fs::read(ch.secure()).unwrap(), s);
     assert_eq!(fs::read(ch.prefs()).unwrap(), p);
-    // unpacked and policy extensions cannot be removed
     assert!(call(&c, "browser_plugins.remove", json!({"id": pid(ID_F)})).is_err());
     assert!(call(&c, "browser_plugins.remove", json!({"id": pid(ID_E)})).is_err());
     assert!(c.env.home.join("dev/my-unpacked/manifest.json").exists());
@@ -549,8 +538,6 @@ fn several_profiles_and_roots_get_distinct_ids_and_opera_uses_the_root() {
         ]
     );
 }
-
-// ---------------------------------------------------------------- Firefox
 
 struct Fox {
     profile: PathBuf,
@@ -659,7 +646,6 @@ fn firefox_disable_updates_both_files_and_enable_restores_them() {
     let db = read_json(&fx.profile.join("extensions.json"));
     assert_eq!(db["addons"][0]["userDisabled"], true);
     assert_eq!(db["addons"][0]["active"], false);
-    // everything else is intact
     let mut expected = db_before.clone();
     expected["addons"][0]["userDisabled"] = json!(true);
     expected["addons"][0]["active"] = json!(false);
@@ -674,11 +660,9 @@ fn firefox_disable_updates_both_files_and_enable_restores_them() {
         st["app-system-defaults"],
         startup_before["app-system-defaults"]
     );
-    // the file really is mozLz4
     let raw = fs::read(fx.profile.join("addonStartup.json.lz4")).unwrap();
     assert_eq!(&raw[..8], b"mozLz40\0");
 
-    // both files were backed up first
     let dir = c
         .env
         .data_dir
@@ -826,26 +810,9 @@ fn remove_tree_refuses_paths_outside_its_base() {
     write(&outside.join("a.txt"), "a");
     assert!(remove_tree(&c, &base, &outside).is_err());
     assert!(outside.join("a.txt").exists());
-    // the base itself is refused too
     assert!(remove_tree(&c, &base, &base).is_err());
 }
 
-// ---------------------------------------------------------------- real Chromium (ignored)
-
-/// Builds a REAL Chromium profile with an unpacked extension by running the pre-installed
-/// Chromium headlessly, then lists it. Needs Chromium under `/opt/pw-browsers` (or
-/// `$CLEARSWEEP_CHROMIUM`) and skips itself otherwise.
-///
-/// Observed with Chromium 141.0.7390.37 (Playwright build 1194) on Linux, launched as
-/// `--headless=new --no-sandbox --user-data-dir=<tmp>/.config/chromium --load-extension=<dir>`:
-/// - the extension settings live in the plain `Preferences` file (`extensions.settings.<id>`);
-///   `Secure Preferences` only holds `protection.super_mac`;
-/// - the command-line extension is `location: 8` with an absolute `path` and no embedded
-///   `manifest`, and only the new `disable_reasons: []` format (no `state` key) is used;
-/// - EVERY entry, including this one, has an HMAC record in `Preferences` under
-///   `protection.macs.extensions.settings.<id>` (plus `settings_encrypted_hash`), so editing
-///   the entry would break the MAC. The lister therefore reports `canDisable: false` with the
-///   protection note even though the file is not "Secure Preferences".
 #[test]
 #[ignore = "runs a real Chromium; needs /opt/pw-browsers (run by scripts/check.sh as root)"]
 fn real_chromium_profile_with_an_unpacked_extension() {
@@ -870,8 +837,6 @@ fn real_chromium_profile_with_an_unpacked_extension() {
         &ext.join("manifest.json"),
         r#"{"manifest_version":3,"name":"ClearSweep Real Test","version":"4.5.6","description":"Real profile check"}"#,
     );
-    // Chromium reads its user-data dir from HOME/.config/chromium when given no flag; we
-    // pass the same path explicitly so the profile lands where the plugin lister looks.
     let user_data = home.join(".config/chromium");
     fs::create_dir_all(&user_data).unwrap();
     let mut child = std::process::Command::new(&chrome)
@@ -890,8 +855,6 @@ fn real_chromium_profile_with_an_unpacked_extension() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .expect("start chromium");
-    // Wait until the profile has been written (extension registered), then stop it
-    // gracefully so preferences are flushed.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
     let prefs = user_data.join("Default/Preferences");
     let secure = user_data.join("Default/Secure Preferences");
@@ -945,7 +908,6 @@ fn real_chromium_profile_with_an_unpacked_extension() {
         p_json["extensions"]["settings"][id]["location"]
     );
     assert!(in_prefs || in_secure);
-    // The lister must agree with the files: a MAC-protected entry is never editable.
     assert_eq!(p["canDisable"], !(in_secure || has_mac), "{p}");
     if in_secure || has_mac {
         assert!(p["note"]
@@ -955,8 +917,6 @@ fn real_chromium_profile_with_an_unpacked_extension() {
     }
     assert_eq!(p["enabled"], true);
 }
-
-// ---------------------------------------------------------------- restore from a backup
 
 fn backup_dir(c: &Ctx, id: &str) -> PathBuf {
     c.env.data_dir.join("backups").join(id)
@@ -1013,7 +973,6 @@ fn chromium_restore_round_trip_through_the_restore_feature() {
     let bid = remove_a(&c);
     assert!(!ch.ext(ID_A).exists());
 
-    // System Restore lists it with a clear description and can restore it.
     let list = call(&c, "restore.list_points", json!({})).unwrap();
     let pt = list["points"]
         .as_array()
@@ -1044,7 +1003,6 @@ fn chromium_restore_round_trip_through_the_restore_feature() {
     let listing = call(&c, "browser_plugins.list", json!({})).unwrap();
     assert_eq!(plugin(&listing, ID_A)["name"], "Ad Blocker Pro");
 
-    // The direct method does the same (after removing it once more).
     let bid2 = remove_a(&c);
     let r = call(&c, "browser_plugins.restore_backup", json!({"id": bid2})).unwrap();
     assert_eq!(r["ok"], true);
@@ -1058,7 +1016,6 @@ fn chromium_restore_keeps_changes_made_to_preferences_since() {
     let c = ctx(d.path(), &[]);
     let ch = chrome_fixture(&c);
     let bid = remove_a(&c);
-    // Something else changed while A was gone: B was disabled-by-edit and a new key appeared.
     let mut p = read_json(&ch.prefs());
     p["browser"]["new_key"] = json!("kept");
     p["extensions"]["settings"][ID_B]["state"] = json!(1);
@@ -1090,7 +1047,6 @@ fn chromium_restore_puts_the_mac_record_back_too() {
         after["protection"]["macs"]["extensions"]["settings"][ID_A],
         "MAC"
     );
-    // Nothing saved for the id: nothing written.
     assert!(!chromium::restore_pref_entry(&files, ID_B, &saved).unwrap());
 }
 
@@ -1159,7 +1115,6 @@ fn firefox_restore_adds_the_record_when_firefox_already_dropped_it() {
     let c = ctx(d.path(), &[]);
     let fx = firefox_fixture(&c);
     let bid = remove_ubo(&c);
-    // Firefox started in between: it forgot the add-on and its startup entry.
     let ej = fx.profile.join("extensions.json");
     let mut db = read_json(&ej);
     db["addons"]
@@ -1236,7 +1191,6 @@ fn restore_never_overwrites_an_existing_extension() {
     let fx = firefox_fixture(&c);
     let a = remove_a(&c);
     let u = remove_ubo(&c);
-    // The user reinstalled newer versions in the meantime.
     write(
         &ch.ext(ID_A).join("9.9_0/manifest.json"),
         r#"{"name":"Newer","version":"9.9"}"#,
@@ -1266,7 +1220,6 @@ fn restore_refuses_manifest_paths_outside_the_recorded_profile() {
     let outside = d.path().join("outside");
     fs::create_dir_all(&outside).unwrap();
 
-    // 1. The payload's recorded target points somewhere else.
     let bid = remove_a(&c);
     let evil = outside.join(ID_A);
     edit_manifest(&c, &bid, |m| {
@@ -1277,7 +1230,6 @@ fn restore_refuses_manifest_paths_outside_the_recorded_profile() {
     assert!(!evil.exists());
     assert!(!ch.ext(ID_A).exists());
 
-    // 2. A `..` escape that looks like it starts inside the profile.
     let bid = remove_a_again(&c, &ch);
     let sneaky = ch
         .profile
@@ -1292,7 +1244,6 @@ fn restore_refuses_manifest_paths_outside_the_recorded_profile() {
     assert_eq!(e.code, ErrorCode::PermissionDenied);
     assert!(!d.path().join("escaped").exists());
 
-    // 3. The Preferences item aimed at another file.
     let bid = remove_a_again(&c, &ch);
     let target = outside.join("Preferences");
     edit_manifest(&c, &bid, |m| {
@@ -1305,7 +1256,6 @@ fn restore_refuses_manifest_paths_outside_the_recorded_profile() {
     assert!(!target.exists());
     assert!(!ch.ext(ID_A).exists());
 
-    // 4. The recorded profile is not one of the machine's profiles.
     let bid = remove_a_again(&c, &ch);
     edit_manifest(&c, &bid, |m| {
         m["plugin"]["profileDir"] = json!(outside.to_string_lossy());
@@ -1314,7 +1264,6 @@ fn restore_refuses_manifest_paths_outside_the_recorded_profile() {
     assert_eq!(e.code, ErrorCode::NotFound);
     assert!(fs::read_dir(&outside).unwrap().next().is_none());
 
-    // 5. The saved copy is outside the backup folder.
     let bid = remove_a_again(&c, &ch);
     edit_manifest(&c, &bid, |m| {
         m["items"][0]["backup"] = json!("../../../etc/passwd");
@@ -1323,7 +1272,6 @@ fn restore_refuses_manifest_paths_outside_the_recorded_profile() {
     assert_eq!(e.code, ErrorCode::Io);
     assert!(!ch.ext(ID_A).exists());
 
-    // 6. An item with a role this browser does not use.
     let bid = remove_a_again(&c, &ch);
     edit_manifest(&c, &bid, |m| {
         m["items"][0]["role"] = json!("extensions-json");
@@ -1332,7 +1280,6 @@ fn restore_refuses_manifest_paths_outside_the_recorded_profile() {
     assert_eq!(e.code, ErrorCode::PermissionDenied);
 }
 
-/// The fixture's A was restored or is gone: make sure it is installed, then remove it again.
 fn remove_a_again(c: &Ctx, ch: &Chrome) -> String {
     if !ch.ext(ID_A).exists() {
         manifest(
@@ -1370,7 +1317,6 @@ fn restore_rejects_bad_ids_other_kinds_and_backups_that_are_not_removals() {
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
 
-    // A plain disable is a backup too, but there is nothing to put back.
     let r = call(
         &c,
         "browser_plugins.set_enabled",

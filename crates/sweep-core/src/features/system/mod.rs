@@ -1,10 +1,4 @@
-//! App-level helpers for the About page.
-//!
-//! Methods:
-//! - `system.app_info`: `{name, version, license, dataDir, os}`.
-//! - `system.open_data_dir`: show ClearSweep's data folder (settings, history, backups) in the
-//!   file manager (`xdg-open` / `open` / `explorer`). Returns `{path}` at once; the file
-//!   manager is started in the background and its failure is not reported.
+// App-level helpers for the About page.
 
 use serde_json::{json, Value};
 
@@ -13,7 +7,6 @@ use crate::ctx::{Ctx, Os};
 use crate::error::{ApiError, Result};
 use crate::job::Job;
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &["system.app_info", "system.open_data_dir"];
 
 pub fn register(r: &mut Registry) {
@@ -31,7 +24,6 @@ fn app_info(ctx: &Ctx, _p: Value, _job: &Job) -> Result<Value> {
     }))
 }
 
-/// The file manager launcher for `os`.
 pub fn opener(os: Os) -> &'static str {
     match os {
         Os::Linux => "xdg-open",
@@ -52,7 +44,6 @@ fn open_data_dir(ctx: &Ctx, _p: Value, _job: &Job) -> Result<Value> {
     }
     let path = dir.to_string_lossy().into_owned();
     let runner = ctx.runner.clone();
-    // File managers may stay in the foreground (and explorer exits with 1 on success).
     std::thread::spawn(move || {
         let _ = runner.run(program, &[&path]);
     });
@@ -94,7 +85,6 @@ mod tests {
                 c.env.data_dir.is_dir(),
                 "the folder is created so there is something to open"
             );
-            // The launch is asynchronous.
             for _ in 0..100 {
                 if !m.calls().is_empty() {
                     break;

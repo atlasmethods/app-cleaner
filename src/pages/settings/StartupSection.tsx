@@ -1,3 +1,4 @@
+// Startup section of the Settings page.
 import { Card } from '../../components/Card';
 import { t } from '../../i18n';
 import { isTauri } from '../../lib/transport';

@@ -1,20 +1,4 @@
-//! Registry cleaner (Windows) / "Config Issues" (Linux, macOS): find broken settings and repair
-//! them safely.
-//!
-//! Methods:
-//! - `registry_cleaner.categories`: the categories this system can scan, and the page title.
-//! - `registry_cleaner.scan { categories? }`: `{ issues, counts, ... }`. Read-only. Windows: 15
-//!   registry categories behind [`regaccess::RegistryAccess`]; Linux: launchers, autostart,
-//!   dangling links, `mimeapps.list`, user services, orphaned packages; macOS: launch agents
-//!   and dangling links.
-//! - `registry_cleaner.fix { issueIds, backup: true }`: scans again, refuses any id that is not
-//!   in that fresh scan, backs everything up (mandatory; any backup failure aborts before a
-//!   single change), then fixes. Machine-wide registry keys are changed in one elevated batch.
-//! - `registry_cleaner.list_backups`, `registry_cleaner.restore_backup { id }`,
-//!   `registry_cleaner.delete_backup { id }`.
-//!
-//! Every scanner is deliberately conservative: an item that cannot be judged with certainty is
-//! never reported (see [`cmdline`] for the Windows rules).
+// Registry cleaner (Windows) / "Config Issues" (Linux, macOS): find broken settings and repair them safely.
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -46,7 +30,6 @@ mod tests;
 use model::{categories_for, CategoryInfo, Found};
 use regaccess::RegistryAccess;
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "registry_cleaner.categories",
     "registry_cleaner.scan",
@@ -65,15 +48,12 @@ pub fn register(r: &mut Registry) {
     r.add("registry_cleaner.delete_backup", delete_backup_handler);
 }
 
-// ---------------------------------------------------------------- registry access
-
 type RegHandle = Rc<dyn RegistryAccess>;
 
 thread_local! {
     static REG_OVERRIDE: RefCell<Option<RegHandle>> = const { RefCell::new(None) };
 }
 
-/// Run `f` with `reg` standing in for the Windows registry on this thread (tests only).
 #[cfg(test)]
 pub fn with_registry<T>(reg: RegHandle, f: impl FnOnce() -> T) -> T {
     struct Restore(Option<RegHandle>);
@@ -103,9 +83,6 @@ fn registry_handle() -> Result<RegHandle> {
     }
 }
 
-// ---------------------------------------------------------------- scanning
-
-/// A category that could not be scanned (the rest still are).
 #[derive(Debug, Clone, serde::Serialize, PartialEq)]
 pub struct SkippedCategory {
     pub category: String,
@@ -187,7 +164,6 @@ pub fn scan_categories(ctx: &Ctx, cats: &[&'static CategoryInfo], job: &Job) -> 
             }),
         }
     }
-    // The same registry item can be reachable twice (merged views); keep the first.
     let mut seen = HashSet::new();
     out.found.retain(|f| seen.insert(f.issue.id.clone()));
     Ok(out)
@@ -233,13 +209,10 @@ fn scan_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     }))
 }
 
-// ---------------------------------------------------------------- fixing
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FixParams {
     issue_ids: Vec<String>,
-    /// Must be `true` (or absent): there is no way to fix without a backup.
     #[serde(default = "yes")]
     backup: bool,
     #[serde(default)]
@@ -250,7 +223,6 @@ fn yes() -> bool {
     true
 }
 
-/// Sanity limit on one fix request.
 const MAX_IDS: usize = 50_000;
 
 fn fix_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
@@ -267,13 +239,10 @@ fn fix_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
         return Err(ApiError::invalid_params("too many issues in one request"));
     }
     let cats = resolve_categories(ctx, p.categories.as_deref())?;
-    // Ids only count if a scan made right now finds them again.
     let scan = scan_categories(ctx, &cats, job)?;
     let outcome = fix::apply(ctx, scan.found, &p.issue_ids, job)?;
     Ok(serde_json::to_value(outcome)?)
 }
-
-// ---------------------------------------------------------------- backups
 
 fn list_backups_handler(ctx: &Ctx, _params: Value, _job: &Job) -> Result<Value> {
     Ok(serde_json::to_value(backup::list(ctx))?)

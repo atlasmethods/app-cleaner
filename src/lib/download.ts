@@ -1,10 +1,6 @@
+// Hand `text` to the user as a file.
 import { isTauri } from './transport';
 
-/**
- * Hand `text` to the user as a file. Browsers get a normal download; the desktop webview
- * cannot reliably save blobs, so there the text goes to the clipboard instead.
- * Returns what happened, for a status message.
- */
 export async function saveText(
   filename: string,
   text: string,

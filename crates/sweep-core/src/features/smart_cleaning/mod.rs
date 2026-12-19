@@ -1,19 +1,4 @@
-//! Smart cleaning: settings + junk measurement for the background agent (`crate::agent`).
-//!
-//! Methods:
-//! - `smart_cleaning.get_config`: the `smart` settings (`enabled`, `thresholdMb`, `notify`,
-//!   `autoClean`, `cleanOnBrowserClose`, `checkIntervalMinutes`, `enforceSleepMinutes`).
-//! - `smart_cleaning.set_config { ...partial smart settings }`: validated merge; returns the
-//!   new config. `cleanOnBrowserClose` entries must be browser groups known on this system.
-//! - `smart_cleaning.check`: measure the junk of the user's enabled rules now:
-//!   `{junkBytes, thresholdBytes, overThreshold, cleaned?}`. When smart cleaning and
-//!   `autoClean` are on and the junk is over the threshold it is cleaned right away
-//!   (history source `smart`) and `cleaned` describes the result.
-//! - `smart_cleaning.status`: the background agent's status from `agent-status.json`:
-//!   `{running, pid?, since?, lastCheck?, lastJunkBytes?, lastAction?, lastActionAt?}`.
-//!   `running` is verified against the agent's lock file, not trusted from the file.
-//!
-//! Run at startup lives in `settings.set { runAtStartup }` (see `crate::autostart`).
+// Smart cleaning: settings + junk measurement for the background agent (`crate::agent`).
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -25,7 +10,6 @@ use crate::features::cleaner::{self, rules::Category, CleanOptions, Source};
 use crate::features::settings::{self, Settings, SmartSettings};
 use crate::job::Job;
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "smart_cleaning.get_config",
     "smart_cleaning.set_config",
@@ -58,12 +42,10 @@ pub struct CheckResult {
     pub over_threshold: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleaned: Option<Cleaned>,
-    /// Why the automatic clean did not happen although it was due.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clean_error: Option<String>,
 }
 
-/// Measure the junk of the enabled rules; auto-clean it when configured and over the threshold.
 pub fn check_junk(ctx: &Ctx, s: &Settings, job: &Job) -> Result<CheckResult> {
     let report = cleaner::analyze(ctx, None, job)?;
     let threshold_bytes = u64::from(s.smart.threshold_mb) * 1024 * 1024;
@@ -132,7 +114,6 @@ fn set_config(ctx: &Ctx, p: Value, _job: &Job) -> Result<Value> {
     Ok(serde_json::to_value(saved.smart)?)
 }
 
-/// Browser groups (`Google Chrome`, ...) that have rules on this system.
 pub fn browser_groups(ctx: &Ctx, s: &Settings) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     for r in cleaner::available_rules(ctx, s) {

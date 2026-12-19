@@ -1,9 +1,7 @@
+// The sandbox server's PATH is empty: no fwupdmgr, ubuntu-drivers, apt, ...
 import type { Page } from '@playwright/test';
 import { expect, noHorizontalScroll, test } from './fixtures';
 
-// The sandbox server's PATH is empty: no fwupdmgr, ubuntu-drivers, apt, ... A machine without
-// those tools is normal, so the pages must explain it neutrally instead of showing a red error.
-// Runs at 380 and 320 px (the two Playwright projects).
 test.skip(process.platform !== 'linux', 'the server reports the Linux tool names');
 
 async function fits(page: Page): Promise<void> {
@@ -32,7 +30,6 @@ test.describe('Unsupported is not an error', () => {
     await expect(app.getByRole('alert')).toHaveCount(0);
     await expect(app.getByTestId('btn-update-selected')).toHaveCount(0);
     await fits(app);
-    // the hints stay inside the viewport
     const box = await hints.boundingBox();
     const vw = app.viewportSize()?.width ?? 0;
     expect(box && box.x >= 0 && box.x + box.width <= vw).toBe(true);

@@ -1,15 +1,4 @@
-//! Settings: persistent app settings stored in `<data_dir>/settings.json`.
-//!
-//! Methods:
-//! - `settings.get`: the full settings object.
-//! - `settings.set`: RFC 7386 merge-patch, validated; returns the new settings. Setting
-//!   `runAtStartup` installs / removes the OS autostart entry (`crate::autostart`) and is
-//!   refused, with nothing saved, when that fails.
-//! - `settings.reset`: restore defaults (and remove the autostart entry).
-//!
-//! Adding a setting later: add a field to [`Settings`] (with a default) and, if it needs
-//! validation, one arm in [`Settings::validate_field`]. Old files keep loading (every
-//! field is optional) and unknown keys in a file are ignored.
+// Settings: persistent app settings stored in `<data_dir>/settings.json`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -26,7 +15,6 @@ use crate::fsutil::{atomic_write, now_unix, random_id};
 use crate::job::Job;
 use crate::safety::{expand_tilde, normalize, validate_exclude_pattern, Protected};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &["settings.get", "settings.set", "settings.reset"];
 
 pub fn register(r: &mut Registry) {
@@ -59,7 +47,6 @@ pub enum CloseBrowsers {
 #[serde(rename_all = "camelCase", default)]
 pub struct SecureDeleteSettings {
     pub enabled: bool,
-    /// One of 1, 3, 7, 35.
     pub passes: u32,
 }
 
@@ -91,7 +78,6 @@ pub struct IncludeEntry {
 #[serde(rename_all = "camelCase", default)]
 pub struct ExcludeEntry {
     pub id: String,
-    /// Absolute path or glob; `~` is expanded.
     pub pattern: String,
 }
 
@@ -103,9 +89,7 @@ pub struct SmartSettings {
     pub clean_on_browser_close: Vec<String>,
     pub auto_clean: bool,
     pub notify: bool,
-    /// How often the background agent measures the junk (minutes, 5 or more).
     pub check_interval_minutes: u32,
-    /// How often the background agent re-applies sleep mode (minutes, 1 or more).
     pub enforce_sleep_minutes: u32,
 }
 
@@ -129,23 +113,16 @@ pub struct Settings {
     pub theme: Theme,
     pub secure_delete: SecureDeleteSettings,
     pub close_browsers: CloseBrowsers,
-    /// Temp files younger than this are never removed.
     pub temp_min_age_hours: u32,
     pub include: Vec<IncludeEntry>,
     pub exclude: Vec<ExcludeEntry>,
-    /// Domains whose cookies are kept by cookie cleaning.
     pub cookie_keep: Vec<String>,
-    /// `None` = every rule's own default.
     pub selected_rules: Option<Vec<String>>,
     pub smart: SmartSettings,
-    /// Launch the background agent at login (see `crate::autostart`).
     pub run_at_startup: bool,
-    /// Desktop app: the close button hides the window to the tray.
     pub close_to_tray: bool,
     pub language: String,
-    /// Always use the compact (phone-width, bottom tab bar) layout, even on wide windows.
     pub compact_mode: bool,
-    /// Software updater: ids (`apt:firefox`, `winget:Git.Git`, ...) the user chose to ignore.
     pub ignored_updates: Vec<String>,
 }
 
@@ -184,7 +161,6 @@ fn unique_ids<'a>(what: &str, ids: impl Iterator<Item = &'a String>) -> Result<(
     Ok(())
 }
 
-/// Expand `~`, require an absolute path without `..`, and normalize it.
 pub fn resolve_user_path(env: &Env, raw: &str) -> Result<PathBuf> {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -200,7 +176,6 @@ pub fn resolve_user_path(env: &Env, raw: &str) -> Result<PathBuf> {
     Ok(normalize(&p))
 }
 
-/// Keys accepted by `settings.set`, derived from the defaults so they can never drift.
 fn known_keys() -> Vec<String> {
     match serde_json::to_value(Settings::default()) {
         Ok(Value::Object(m)) => m.keys().cloned().collect(),
@@ -209,7 +184,6 @@ fn known_keys() -> Vec<String> {
 }
 
 impl Settings {
-    /// Validate (and normalize) the top-level `keys`; `None` validates everything.
     pub fn validate(&mut self, env: &Env, keys: Option<&[String]>) -> Result<()> {
         let all = known_keys();
         let todo: Vec<&String> = match keys {
@@ -367,16 +341,11 @@ impl Settings {
                 }
                 self.language = l.to_string();
             }
-            // Enums / booleans are validated by deserialization.
             _ => {}
         }
         Ok(())
     }
 
-    /// Drop anything unsafe/invalid after loading a hand-edited file. Invalid include
-    /// entries are dropped (they would delete files); everything else falls back to the
-    /// default for that field. Invalid exclusions are kept on purpose: the cleaner
-    /// refuses to run with them, which is the safe failure.
     fn sanitize_after_load(&mut self, env: &Env) {
         let d = Settings::default();
         if !matches!(self.secure_delete.passes, 1 | 3 | 7 | 35) {
@@ -416,7 +385,6 @@ impl Settings {
             self.ignored_updates.truncate(10 * MAX_LIST);
             let _ = self.validate_field(env, "ignoredUpdates");
         }
-        // Exclusions need ids, but stay untouched otherwise.
         let mut seen = HashSet::new();
         for e in &mut self.exclude {
             if e.id.trim().is_empty() || !seen.insert(e.id.clone()) {
@@ -427,15 +395,12 @@ impl Settings {
     }
 }
 
-// ---------------------------------------------------------------- persistence
-
 static LOCK: Mutex<()> = Mutex::new(());
 
 fn settings_path(env: &Env) -> PathBuf {
     env.data_dir.join("settings.json")
 }
 
-/// Deep merge per RFC 7386 (`null` deletes a key, arrays/scalars replace).
 pub fn merge_patch(target: &mut Value, patch: &Value) {
     if let Value::Object(p) = patch {
         if !target.is_object() {
@@ -459,8 +424,6 @@ fn defaults_value() -> Value {
     serde_json::to_value(Settings::default()).unwrap_or(Value::Null)
 }
 
-/// Build settings from arbitrary JSON, dropping (rather than failing on) any top-level
-/// field that does not deserialize. Returns the settings and whether anything was dropped.
 fn lenient_from_value(v: &Value) -> (Settings, bool) {
     let Value::Object(file) = v else {
         return (Settings::default(), true);
@@ -472,7 +435,7 @@ fn lenient_from_value(v: &Value) -> (Settings, bool) {
     let mut dropped = false;
     for (k, val) in file {
         if !known_keys().contains(k) {
-            continue; // unknown keys (newer version, or junk) are ignored
+            continue;
         }
         let mut candidate = acc.clone();
         let mut single = Value::Object(std::mem::take(&mut candidate));
@@ -520,7 +483,6 @@ fn load_locked(env: &Env) -> Settings {
         Ok(v @ Value::Object(_)) => {
             let (mut s, dropped) = lenient_from_value(&v);
             if dropped {
-                // Keep the original around so nothing the user wrote is lost silently.
                 let _ = fs::copy(
                     &path,
                     env.data_dir
@@ -543,13 +505,11 @@ fn save_locked(env: &Env, s: &Settings) -> Result<()> {
     Ok(())
 }
 
-/// Load the settings; never fails (corrupt files are backed up and defaults returned).
 pub fn load(ctx: &Ctx) -> Settings {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     load_locked(&ctx.env)
 }
 
-/// Atomically load, modify, validate and save.
 pub fn update(ctx: &Ctx, f: impl FnOnce(&mut Settings)) -> Result<Settings> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = load_locked(&ctx.env);
@@ -559,11 +519,6 @@ pub fn update(ctx: &Ctx, f: impl FnOnce(&mut Settings)) -> Result<Settings> {
     Ok(s)
 }
 
-// ---------------------------------------------------------------- API
-
-/// `runAtStartup` as the OS reports it: the autostart entry is the truth, the saved value is
-/// only a copy of it (someone may have removed the entry by hand or through the startup
-/// manager).
 fn reconcile_startup(ctx: &Ctx, s: &mut Settings) {
     if let Some(actual) = crate::autostart::is_installed(ctx) {
         s.run_at_startup = actual;
@@ -593,14 +548,12 @@ fn set(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
         serde_json::from_value(merged).map_err(|e| err(format!("invalid settings: {e}")))?;
     next.validate(&ctx.env, Some(&touched))?;
     if touched.iter().any(|k| k == "runAtStartup") {
-        // Change the OS first: when that fails nothing is saved and the caller sees why.
         crate::autostart::apply(ctx, next.run_at_startup)?;
         if let Err(e) = save_locked(&ctx.env, &next) {
             let _ = crate::autostart::apply(ctx, current.run_at_startup);
             return Err(e);
         }
     } else {
-        // Never persist a stale copy of the startup flag along with an unrelated change.
         reconcile_startup(ctx, &mut next);
         save_locked(&ctx.env, &next)?;
     }
@@ -610,7 +563,6 @@ fn set(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
 fn reset(ctx: &Ctx, _params: Value, _job: &Job) -> Result<Value> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let s = Settings::default();
-    // Defaults mean "no autostart entry".
     crate::autostart::apply(ctx, false)?;
     save_locked(&ctx.env, &s)?;
     Ok(serde_json::to_value(s)?)
@@ -660,7 +612,6 @@ mod tests {
                 "ignoredUpdates": []
             })
         );
-        // get does not create the file
         assert!(!c.env.data_dir.join("settings.json").exists());
     }
 
@@ -681,7 +632,6 @@ mod tests {
         assert_eq!(again.theme, Theme::Dark);
         assert_eq!(again.secure_delete.passes, 7);
         assert!(again.secure_delete.enabled);
-        // null deletes a key => back to its default
         let v = call(&c, "settings.set", json!({"theme": null})).unwrap();
         assert_eq!(v["theme"], "system");
     }
@@ -724,7 +674,6 @@ mod tests {
             let e = call(&c, "settings.set", bad.clone()).unwrap_err();
             assert_eq!(e.code, ErrorCode::InvalidParams, "{bad}");
         }
-        // The failed calls changed nothing.
         let s = load(&c);
         assert_eq!(s.theme, Theme::Dark);
         assert_eq!(s.secure_delete.passes, 1);
@@ -734,7 +683,6 @@ mod tests {
     fn include_and_exclude_validation() {
         let (_d, c) = ctx();
         let home = c.env.home.to_string_lossy().into_owned();
-        // ok: ~ expansion, defaults filled, id generated
         let v = call(
             &c,
             "settings.set",
@@ -744,7 +692,6 @@ mod tests {
         .unwrap();
         assert!(!v["include"][0]["id"].as_str().unwrap().is_empty());
         assert_eq!(v["include"][0]["mask"], "*.tmp");
-        // missing mask => "*"
         let v = call(
             &c,
             "settings.set",
@@ -760,7 +707,7 @@ mod tests {
             json!({"include": [{"path": "/"}]}),
             json!({"include": [{"path": "~/Documents"}]}),
             json!({"include": [{"path": "~/.ssh"}]}),
-            json!({"include": [{"path": "~/.ssh/keys"}]}), // inside .ssh
+            json!({"include": [{"path": "~/.ssh/keys"}]}),
             json!({"include": [{"path": c.env.sys_path("/etc")}]}),
             json!({"include": [{"path": c.env.sys_path("/usr/local/share")}]}),
             json!({"include": [{"path": "~/.config"}]}),
@@ -820,7 +767,6 @@ mod tests {
         assert!(s.smart.enabled);
         assert_eq!(s.smart.threshold_mb, 500);
         assert_eq!(s.language, "en");
-        // no backup was made for a merely-old file
         let backups = fs::read_dir(&c.env.data_dir)
             .unwrap()
             .filter(|e| {
@@ -852,7 +798,6 @@ mod tests {
             "{names:?}"
         );
         assert!(!names.contains(&"settings.json".to_string()));
-        // and it recovers: saving works afterwards
         call(&c, "settings.set", json!({"theme": "dark"})).unwrap();
         assert_eq!(load(&c).theme, Theme::Dark);
     }
@@ -899,14 +844,12 @@ mod tests {
     fn set_only_validates_touched_fields() {
         let (_d, c) = ctx();
         fs::create_dir_all(&c.env.data_dir).unwrap();
-        // an invalid exclusion in the file must not block unrelated edits...
         fs::write(
             c.env.data_dir.join("settings.json"),
             r#"{"exclude":[{"id":"x","pattern":"not-absolute"}]}"#,
         )
         .unwrap();
         call(&c, "settings.set", json!({"theme": "dark"})).unwrap();
-        // ...and it is kept (so the cleaner refuses to run) until the user fixes it.
         assert_eq!(load(&c).exclude.len(), 1);
         call(&c, "settings.set", json!({"exclude": []})).unwrap();
         assert!(load(&c).exclude.is_empty());

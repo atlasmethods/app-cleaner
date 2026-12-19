@@ -1,14 +1,4 @@
-/**
- * A throwaway Linux "machine" for the Config Issues and System Restore end-to-end tests: a
- * sandboxed HOME / root / data dir, and (optionally) fake `timeshift`, `snapper` and `pkexec`
- * executables that are the ONLY programs on the server's PATH. Same idea as fakeSystem.ts, with
- * the restore tools instead of the package managers.
- *
- * The fakes keep their state in plain files under `state/`:
- *   timeshift.db   name|tags|description   (one snapshot per line)
- *   snapper.db     number|date|description
- *   log.txt        every command a fake was asked to run
- */
+// A throwaway Linux "machine" for the Config Issues and System Restore end-to-end tests: a sandboxed HOME / root / data dir, and (optionally) fake `timeshift`
 import { spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -83,7 +73,6 @@ case "$1" in
 esac
 exit 1
 `,
-  // Only used when the tests do not run as root: behave like an authorised pkexec.
   pkexec: `${HEADER}exec "$@"\n`,
 };
 
@@ -98,14 +87,12 @@ export const SNAPPER_ROWS = ['1|2024-01-05 09:00:00|first snapper', '2|2024-02-0
 export interface ConfigMachine {
   server: ServerInfo;
   home: string;
-  /** Redirected system root (`/usr/share/applications` lives at `<root>/usr/share/applications`). */
   root: string;
   configDir: string;
   dataDir: string;
   state: string;
   readState: (file: string) => string;
   writeState: (file: string, content: string) => void;
-  /** Lines the fake executables logged, in order. */
   log: () => string[];
   stop: () => Promise<void>;
 }

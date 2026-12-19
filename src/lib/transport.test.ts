@@ -1,3 +1,4 @@
+// Tests for the API transport (NDJSON streams over HTTP).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiCallError, _resetAuthForTests, _resetTokenForTests, call, consumeCallStream, getToken, initToken, readNdjson } from './transport';
 import type { ProgressEvent, WireMessage } from '../api/types';

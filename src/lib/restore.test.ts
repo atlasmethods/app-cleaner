@@ -1,3 +1,4 @@
+// Tests for restore.ts.
 import { describe, expect, it } from 'vitest';
 import type { RestorePoint } from '../api/restore';
 import {

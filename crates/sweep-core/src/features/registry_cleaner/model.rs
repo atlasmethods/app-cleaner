@@ -1,4 +1,4 @@
-//! Shared data types: issues, categories and the (server-side only) fix actions.
+// Shared data types: issues, categories and the (server-side only) fix actions.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -12,53 +12,43 @@ pub enum Severity {
     Medium,
 }
 
-/// One problem found by a scan, as sent to the client.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Issue {
-    /// Stable hash of category + location + value + data: the same problem has the same id in
-    /// every scan, which is how `fix` matches what the user selected against a fresh scan.
     pub id: String,
     pub category: String,
     pub description: String,
-    /// Registry key path or file path.
     pub location: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<String>,
     pub severity: Severity,
-    /// The fix needs administrator rights.
     pub needs_admin: bool,
 }
 
-/// What `fix` does for one issue. Never leaves the server: the client only names issue ids.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     RegDeleteValue {
         root: Root,
         key: String,
-        /// Empty = the key's default value.
         name: String,
     },
     RegDeleteKey {
         root: Root,
         key: String,
     },
-    /// Remove a file or symlink (plus related symlinks). `system` files need elevation.
     RemoveFile {
         path: PathBuf,
         also: Vec<PathBuf>,
         system: bool,
     },
-    /// Remove one desktop id from one `mime=` line of a `mimeapps.list`.
     MimeRemove {
         file: PathBuf,
         section: String,
         mime: String,
         desktop_id: String,
     },
-    /// Remove an orphaned package through the system package manager.
     RemovePackage {
         manager: PkgManager,
         package: String,
@@ -90,7 +80,6 @@ pub struct Found {
     pub action: Action,
 }
 
-/// A scannable category.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryInfo {
@@ -98,7 +87,6 @@ pub struct CategoryInfo {
     pub label: &'static str,
     pub description: &'static str,
     pub severity: Severity,
-    /// Pre-ticked in the UI.
     pub default_selected: bool,
 }
 
@@ -296,8 +284,6 @@ pub fn categories_for(os: crate::ctx::Os) -> &'static [CategoryInfo] {
     }
 }
 
-/// Two independent 64-bit FNV-1a hashes over the parts (separated by an impossible byte),
-/// as 32 hex characters.
 pub fn issue_id(parts: &[&str]) -> String {
     fn fnv(parts: &[&str], seed: u64) -> u64 {
         let mut h = seed;
@@ -317,7 +303,6 @@ pub fn issue_id(parts: &[&str]) -> String {
 }
 
 impl Found {
-    /// A registry issue.
     #[allow(clippy::too_many_arguments)]
     pub fn registry(
         category: &str,
@@ -358,7 +343,6 @@ impl Found {
         }
     }
 
-    /// A file-system issue.
     #[allow(clippy::too_many_arguments)]
     pub fn file(
         category: &str,
@@ -404,7 +388,6 @@ mod tests {
         assert_eq!(a.len(), 32);
         assert_ne!(a, issue_id(&["c", "l", "v", "d"]));
         assert_ne!(a, issue_id(&["c", "l", "", "v"]));
-        // the part boundary matters
         assert_ne!(issue_id(&["ab", "c"]), issue_id(&["a", "bc"]));
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
     }

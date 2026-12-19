@@ -1,3 +1,4 @@
+// Tests for DiskAnalyzerPage.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -91,7 +92,7 @@ describe('DiskAnalyzerPage', () => {
     await user.type(screen.getByTestId('disk-folder-input'), '/some/folder{Enter}');
     expect(screen.getByTestId('disk-folder-chip-/some/folder')).toBeInTheDocument();
     expect(btn).toBeEnabled();
-    await user.click(screen.getByTestId('disk-folder-chip-/some/folder')); // removes it
+    await user.click(screen.getByTestId('disk-folder-chip-/some/folder'));
     expect(btn).toBeDisabled();
   });
 
@@ -148,7 +149,6 @@ describe('DiskAnalyzerPage', () => {
     expect(screen.queryByTestId('disk-file-b.png')).not.toBeInTheDocument();
     expect(screen.getByTestId('disk-file-a.jpg')).toBeInTheDocument();
 
-    // back on the category view the bars use the totals returned by the delete
     await user.click(screen.getByTestId('disk-files-back'));
     expect(screen.getByTestId('disk-cat-pictures-files')).toHaveTextContent('1 file');
     expect(screen.getByTestId('disk-summary')).toHaveTextContent('4 files');
@@ -223,7 +223,6 @@ describe('DiskAnalyzerPage', () => {
     expect(api.current.paramsOf('disk_analyzer.tree').at(-1)).toEqual({ scanId: 'da-1', path: '/data/movies' });
     await user.click(screen.getByTestId('disk-folder-up'));
     await waitFor(() => expect(screen.getByTestId('disk-folder-movies')).toBeInTheDocument());
-    // list a folder's own files
     await user.click(screen.getByTestId('disk-folder-files'));
     await screen.findByTestId('disk-files');
     expect(api.current.paramsOf('disk_analyzer.files')[0]).toMatchObject({ folder: '/data' });

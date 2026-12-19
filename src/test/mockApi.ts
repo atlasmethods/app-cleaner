@@ -1,3 +1,4 @@
+// Mock of the core API for component tests.
 import { vi } from 'vitest';
 
 export interface RecordedCall {
@@ -12,13 +13,11 @@ export interface CallOpts {
 
 type Handler = (params: unknown, opts: CallOpts) => unknown | Promise<unknown>;
 
-/** Shared state for `vi.mock('../lib/transport')`; create with `vi.hoisted`. */
 export interface ApiMock {
   calls: RecordedCall[];
   handlers: Record<string, Handler>;
   call: (method: string, params?: unknown, opts?: CallOpts) => Promise<unknown>;
   reset: () => void;
-  /** Recorded params of every call to `method`. */
   paramsOf: (method: string) => unknown[];
 }
 
@@ -41,7 +40,6 @@ export function createApiMock(): ApiMock {
   return mock;
 }
 
-/** A promise that never settles until aborted (for cancel tests). */
 export function pendingUntilAborted(opts: CallOpts): Promise<never> {
   return new Promise((_, reject) => {
     opts.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));

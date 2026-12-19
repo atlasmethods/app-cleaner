@@ -1,10 +1,10 @@
+// Duplicate finder options and their scan parameters.
 import type { DupScanParams, MatchBy } from '../api/duplicates';
 
 export interface DupOptions {
   paths: string[];
   exclude: string[];
   match: MatchBy;
-  /** Megabytes as typed; empty = no limit. */
   minMb: string;
   maxMb: string;
   hidden: boolean;
@@ -25,7 +25,6 @@ export const DEFAULT_OPTIONS: DupOptions = {
 
 const MB = 1024 * 1024;
 
-/** `''` -> undefined, `'1.5'` -> 1572864; anything else is an error message. */
 function parseMb(s: string, label: string): { bytes?: number; error?: string } {
   const t = s.trim();
   if (t === '') return {};
@@ -47,7 +46,6 @@ export function anyMatch(m: MatchBy): boolean {
   return m.name || m.size || m.modified || m.content;
 }
 
-/** Validate the options and build the `duplicates.scan` parameters. */
 export function toScanParams(o: DupOptions): { params: DupScanParams } | { error: string } {
   if (o.paths.length === 0) return { error: 'Add at least one folder to search.' };
   if (!anyMatch(o.match)) return { error: 'Choose at least one way to match files.' };

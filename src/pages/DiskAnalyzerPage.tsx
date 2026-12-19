@@ -1,3 +1,4 @@
+// Disk analyzer page.
 import { HardDrive, Loader2, PieChart, Plus, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -35,11 +36,9 @@ export default function DiskAnalyzerPage() {
   const [folderInput, setFolderInput] = useState('');
   const [tab, setTab] = useState<Tab>('types');
   const [files, setFiles] = useState<{ filter: FileFilter; title: string; from: Tab } | null>(null);
-  // Totals after deletions, newer than the scan's own.
   const [live, setLive] = useState<Live | null>(null);
   const [treeVersion, setTreeVersion] = useState(0);
 
-  // The drive picker is tall: when a scan finishes, bring its results into view.
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const scanned = scan.data?.scanId;
   useEffect(() => {

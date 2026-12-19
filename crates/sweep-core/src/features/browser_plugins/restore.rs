@@ -1,11 +1,4 @@
-//! Putting a removed browser add-on back from its `plugins-<ts>` backup.
-//!
-//! `browser_plugins.restore_backup { id }` (also reached through `restore.restore`). The backup
-//! manifest records which browser profile the add-on came from (`plugin`) and every saved file
-//! has a `role`. Nothing in the manifest is trusted for a path: the profile must still be one
-//! this machine's browser discovery finds, and each saved file's recorded original path must
-//! equal the path that role has inside that profile. The browser must be closed, and an
-//! existing extension folder / `.xpi` is never overwritten.
+// Putting a removed browser add-on back from its `plugins-<ts>` backup.
 
 use serde_json::{json, Value};
 use std::fs;
@@ -25,7 +18,6 @@ pub const ROLE_PREFS: &str = "prefs";
 pub const ROLE_EXTENSIONS_JSON: &str = "extensions-json";
 pub const ROLE_STARTUP: &str = "startup-cache";
 
-/// The manifest's `plugin` record, written with every `plugins` backup.
 pub fn meta(profile: &ProfileRef, plugin: &Plugin, action: &str) -> Value {
     json!({
         "action": action,
@@ -42,9 +34,6 @@ pub fn meta(profile: &ProfileRef, plugin: &Plugin, action: &str) -> Value {
     })
 }
 
-/// Should System Restore list this backup? Only removals are restorable, so backups of a
-/// plain enable/disable are not shown. Backups made before the record existed are shown
-/// (by their description) but cannot be restored.
 pub fn listed(manifest: &Value) -> bool {
     match manifest
         .get("plugin")
@@ -59,7 +48,6 @@ pub fn listed(manifest: &Value) -> bool {
     }
 }
 
-/// Can ClearSweep restore this (listed) backup?
 pub fn restorable(manifest: &Value) -> bool {
     Meta::parse(manifest).is_ok()
 }
@@ -110,17 +98,12 @@ impl Meta {
     }
 }
 
-/// One saved file, after its paths have been checked.
 struct Saved {
     is_dir: bool,
-    /// Where it belongs in the profile.
     target: PathBuf,
-    /// The copy inside the backup folder.
     source: PathBuf,
 }
 
-/// The saved items by role. Every item's recorded original must be exactly the path its role
-/// has inside `profile`, and its copy must be a plain file/folder inside the backup folder.
 fn saved_items(
     backup_dir: &Path,
     manifest: &Value,
@@ -208,7 +191,6 @@ fn exists(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
 }
 
-/// Copy the saved payload next to its target, then move it into place.
 fn put_payload(saved: &Saved) -> Result<()> {
     let parent = saved
         .target
@@ -258,7 +240,6 @@ pub fn restore_handler(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     restore_backup(ctx, &p.id)
 }
 
-/// Put the add-on of backup `id` back. See the module docs for the checks.
 pub fn restore_backup(ctx: &Ctx, id: &str) -> Result<Value> {
     let (dir, manifest) = read_manifest(ctx, "plugins", id)?;
     let meta = Meta::parse(&manifest)?;
@@ -284,7 +265,6 @@ pub fn restore_backup(ctx: &Ctx, id: &str) -> Result<Value> {
     let payload = item(ROLE_PAYLOAD)
         .ok_or_else(|| ApiError::io("damaged backup: the add-on's files were not saved"))?;
 
-    // Never overwrite: any folder or file of this add-on in the profile wins.
     let in_the_way = match meta.family {
         Family::Chromium => exists(&payload.target),
         Family::Firefox => {

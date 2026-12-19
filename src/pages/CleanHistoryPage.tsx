@@ -1,3 +1,4 @@
+// Clean history page.
 import { useEffect } from 'react';
 import { History as HistoryIcon } from 'lucide-react';
 import type { HistoryEntry, HistorySource } from '../api/cleaner';

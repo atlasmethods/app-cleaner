@@ -1,4 +1,4 @@
-//! One module per feature; each exposes `register(&mut Registry)`.
+// One module per feature; each exposes `register(&mut Registry)`.
 
 use crate::api::Registry;
 
@@ -23,7 +23,6 @@ pub mod system;
 pub mod uninstall;
 pub mod wiper;
 
-/// Namespace prefix and stub method list for every feature (`sysinfo` is fully implemented).
 pub const FEATURES: &[(&str, &[&str])] = &[
     ("health", health::METHODS),
     ("cleaner", cleaner::METHODS),
@@ -70,7 +69,6 @@ pub fn register_all(r: &mut Registry) {
     system::register(r);
 }
 
-/// Every planned method name across all features.
 pub fn planned_methods() -> Vec<&'static str> {
     FEATURES
         .iter()

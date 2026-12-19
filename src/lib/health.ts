@@ -1,3 +1,4 @@
+// ---------------------------------------------------------------- reading a report
 import type {
   AppFinding,
   CategoryId,
@@ -12,8 +13,6 @@ import type {
   UpdateFinding,
 } from '../api/health';
 import { formatBytes } from './format';
-
-// ---------------------------------------------------------------- reading a report
 
 export const CATEGORY_ORDER: CategoryId[] = ['privacy', 'space', 'speed', 'security'];
 
@@ -39,12 +38,10 @@ export function updateItems(report: HealthReport): UpdateFinding[] {
   return out;
 }
 
-/** Fixable and measured (an unavailable category never offers a fix). */
 export function canFix(c: HealthCategory | undefined): boolean {
   return !!c && c.status !== 'unavailable' && c.fixable;
 }
 
-/** Browsers named by the privacy findings (trackers and history), each once. */
 export function privacyBrowsers(c: HealthCategory | undefined): string[] {
   const set = new Set<string>();
   for (const f of c?.findings ?? []) {
@@ -61,8 +58,6 @@ export function historyCount(c: HealthCategory | undefined): number {
   return (c?.findings ?? []).reduce((n, f) => (f.kind === 'history' ? n + f.count : n), 0);
 }
 
-// ---------------------------------------------------------------- selection
-
 export interface Selection {
   privacy: boolean;
   space: boolean;
@@ -71,11 +66,6 @@ export interface Selection {
   updates: ReadonlySet<string>;
 }
 
-/**
- * What is ticked before the user changes anything: every fixable finding, except updates that
- * are not security updates. Updating software can change how programs behave and is slow, so
- * those are the user's choice; security updates are pre-selected.
- */
 export function defaultSelection(report: HealthReport): Selection {
   return {
     privacy: canFix(categoryOf(report, 'privacy')),
@@ -95,10 +85,6 @@ export function toggleIn(set: ReadonlySet<string>, id: string): Set<string> {
   return next;
 }
 
-/**
- * The `health.fix` parameters for a selection: only what the report actually offers, so an
- * id that is not in the report (or a category that cannot be fixed) is never sent.
- */
 export function toFixParams(report: HealthReport, sel: Selection): FixParams {
   const p: FixParams = {};
   if (sel.privacy && canFix(categoryOf(report, 'privacy'))) p.privacy = true;
@@ -126,11 +112,6 @@ function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/**
- * One sentence fragment naming exactly what a fix will do, for the confirmation sheet:
- * "Delete 1.2 GB of junk, remove tracking cookies from 3 browsers, disable 4 startup items,
- * put 2 apps to sleep, install 3 updates".
- */
 export function describeFix(report: HealthReport, p: FixParams): string {
   const parts: string[] = [];
   if (p.space) {
@@ -153,7 +134,6 @@ export function describeFix(report: HealthReport, p: FixParams): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** The full confirmation message: the summary plus the cautions that apply. */
 export function confirmMessage(report: HealthReport, p: FixParams): string {
   const notes: string[] = [];
   if (p.privacy || p.space) notes.push('Deleted files cannot be restored.');
@@ -161,8 +141,6 @@ export function confirmMessage(report: HealthReport, p: FixParams): string {
   if (p.updateIds?.length) notes.push('Installing updates may ask for administrator permission.');
   return [`${describeFix(report, p)}.`, ...notes].join(' ');
 }
-
-// ---------------------------------------------------------------- look
 
 export type Tone = 'ok' | 'warn' | 'danger' | 'muted';
 
@@ -187,7 +165,6 @@ export function scoreLabel(score: number | null): string {
   return score >= 90 ? 'Excellent' : score >= 75 ? 'Good' : score >= 50 ? 'Fair' : 'Poor';
 }
 
-/** "Fair - 2 areas need attention" */
 export function statusLine(report: HealthReport): string {
   const measured = report.categories.filter((c) => c.status !== 'unavailable');
   if (report.score === null || measured.length === 0) return 'Could not measure your PC';
@@ -199,8 +176,6 @@ export function statusLine(report: HealthReport): string {
 export function ringAriaLabel(score: number | null): string {
   return score === null ? 'Health score not measured yet' : `Health score ${score} of 100`;
 }
-
-// ---------------------------------------------------------------- fix results
 
 export const PART_LABEL: Record<FixPart, string> = {
   privacy: 'Privacy',
@@ -214,7 +189,6 @@ function okCount(p: PartResult): number {
   return p.items.filter((i) => i.ok).length;
 }
 
-/** One line for the "What was done" list. */
 export function describePart(p: PartResult): string {
   if (p.status === 'not_run') return 'Not run';
   let text: string;
@@ -248,19 +222,16 @@ export function describePart(p: PartResult): string {
   return text;
 }
 
-/** Failed rows of a part, for the expandable detail. */
 export function failedItems(p: PartResult) {
   return p.items.filter((i) => !i.ok);
 }
 
-/** Browsers that were running: (privacy / space parts that were skipped for that reason). */
 export function blockedBrowsers(f: FixReport): string[] {
   const set = new Set<string>();
   for (const p of f.parts) for (const a of p.blockedApps) set.add(a);
   return [...set];
 }
 
-/** The retry for a running-browser skip: only the affected parts, closing the browsers. */
 export function retryParams(f: FixReport): FixParams | null {
   const privacy = f.parts.some((p) => p.part === 'privacy' && p.blockedApps.length > 0);
   const space = f.parts.some((p) => p.part === 'space' && p.blockedApps.length > 0);
@@ -271,7 +242,6 @@ export function retryParams(f: FixReport): FixParams | null {
   return p;
 }
 
-/** Fold a retry into the first result: retried parts are replaced (their totals added up). */
 export function mergeFixReports(prev: FixReport, next: FixReport): FixReport {
   const parts = prev.parts.map((p) => {
     const n = next.parts.find((x) => x.part === p.part);
@@ -287,7 +257,6 @@ export function mergeFixReports(prev: FixReport, next: FixReport): FixReport {
   return { parts, cancelled: next.cancelled, report: next.report };
 }
 
-/** Headline of the result card. */
 export function fixHeadline(f: FixReport): string {
   const bad = f.parts.filter((p) => p.status === 'failed' || p.status === 'partial').length;
   if (bad === 0) return 'All done';

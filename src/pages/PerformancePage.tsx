@@ -1,3 +1,4 @@
+// Performance page.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Lock, Moon, RefreshCw, Sun } from 'lucide-react';
 import type { AppResults, OptimizerAnalysis, OptimizerApp, SleepResult, WakeResult } from '../api/optimizer';

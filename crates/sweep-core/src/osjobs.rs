@@ -1,13 +1,9 @@
-//! Pure text generators for the files and command lines that put ClearSweep jobs into the
-//! operating system: XDG autostart entries, systemd units, crontab lines, launchd plists and
-//! Windows command lines. Nothing here touches the disk, so every format is table-tested.
+// Pure text generators for the files and command lines that put ClearSweep jobs into the operating system: XDG autostart entries, systemd units, crontab lines
 
 use std::path::Path;
 
 use crate::error::{ApiError, Result};
 
-/// The executable must be an absolute, printable path without quotes: every OS scheduler
-/// quotes it differently and none of them can carry the exotic cases safely.
 pub fn check_exe(exe: &Path) -> Result<String> {
     let s = exe.to_str().ok_or_else(|| {
         ApiError::invalid_params("the ClearSweep executable path is not valid UTF-8")
@@ -25,7 +21,6 @@ pub fn check_exe(exe: &Path) -> Result<String> {
     Ok(s.to_string())
 }
 
-/// Arguments of the scheduled clean job for schedule `id`.
 pub fn schedule_args(id: &str) -> Vec<String> {
     ["clean", "--auto", "--source", "scheduled", "--schedule", id]
         .into_iter()
@@ -33,14 +28,10 @@ pub fn schedule_args(id: &str) -> Vec<String> {
         .collect()
 }
 
-/// Arguments of the background agent job.
 pub fn agent_args() -> Vec<String> {
     vec!["agent".to_string()]
 }
 
-// ---------------------------------------------------------------- shell / cron
-
-/// POSIX single-quote `s` (only when needed).
 pub fn sh_quote(s: &str) -> String {
     if !s.is_empty()
         && s.chars()
@@ -51,7 +42,6 @@ pub fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// `exe args...` as one shell command line.
 pub fn sh_command(exe: &str, args: &[String]) -> String {
     let mut out = sh_quote(exe);
     for a in args {
@@ -61,15 +51,10 @@ pub fn sh_command(exe: &str, args: &[String]) -> String {
     out
 }
 
-/// cron treats an unescaped `%` in the command as a newline.
 pub fn cron_escape(cmd: &str) -> String {
     cmd.replace('%', r"\%")
 }
 
-// ---------------------------------------------------------------- systemd
-
-/// One `ExecStart=` word: always double-quoted, with `\`, `"`, `%` and `$` escaped the way
-/// systemd.service(5) expects.
 pub fn systemd_word(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
@@ -94,13 +79,10 @@ pub fn systemd_exec_start(exe: &str, args: &[String]) -> String {
     out
 }
 
-/// A user-supplied name as a one-line unit `Description=` (no control characters, no
-/// specifiers).
 pub fn one_line(s: &str) -> String {
     plain_line(s).replace('%', "%%")
 }
 
-/// `s` on one line: control characters become spaces.
 pub fn plain_line(s: &str) -> String {
     let t: String = s
         .chars()
@@ -109,11 +91,6 @@ pub fn plain_line(s: &str) -> String {
     t.trim().to_string()
 }
 
-// ---------------------------------------------------------------- XDG autostart
-
-/// One word of a Desktop Entry `Exec=` line, quoted per the Desktop Entry specification
-/// (double quotes around words with reserved characters; `"`, `` ` ``, `$` and `\` escaped;
-/// `%` doubled).
 pub fn desktop_exec_word(s: &str) -> String {
     let s = s.replace('%', "%%");
     let reserved = s.is_empty() || s.chars().any(|c| " \t\n\"'\\><~|&;$*?#()`".contains(c));
@@ -131,8 +108,6 @@ pub fn desktop_exec_word(s: &str) -> String {
     out
 }
 
-/// The whole `Exec=` value as stored in the file: the quoted command, then the file-format
-/// level escaping of backslashes (a `.desktop` value is itself backslash-unescaped).
 pub fn desktop_exec_value(exe: &str, args: &[String]) -> String {
     let mut cmd = desktop_exec_word(exe);
     for a in args {
@@ -170,21 +145,17 @@ pub fn xml_escape(s: &str) -> String {
     out
 }
 
-/// One `StartCalendarInterval` entry; `None` fields are wildcards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CalendarSlot {
     pub minute: Option<u8>,
     pub hour: Option<u8>,
-    /// 1 = Monday .. 7 = Sunday (launchd also accepts 0 for Sunday).
     pub weekday: Option<u8>,
     pub day: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LaunchTrigger {
-    /// Start when the agent is loaded (login).
     RunAtLoad,
-    /// Start at these calendar times.
     Calendar(Vec<CalendarSlot>),
 }
 
@@ -206,7 +177,6 @@ fn slot_dict(slot: &CalendarSlot, indent: &str) -> String {
     out
 }
 
-/// A launchd property list running `exe args...` for `trigger`.
 pub fn launchd_plist(label: &str, exe: &str, args: &[String], trigger: &LaunchTrigger) -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n",
@@ -244,10 +214,6 @@ pub fn launchd_plist(label: &str, exe: &str, args: &[String], trigger: &LaunchTr
     out
 }
 
-// ---------------------------------------------------------------- Windows
-
-/// `"C:\Program Files\ClearSweep\clearsweep.exe" arg arg` for `/tr` and Run-key values.
-/// Arguments here never contain spaces or quotes (subcommands, flags, hex ids).
 pub fn windows_command(exe: &str, args: &[String]) -> String {
     let mut out = format!("\"{exe}\"");
     for a in args {
@@ -300,7 +266,6 @@ mod tests {
         assert_eq!(desktop_exec_word("/opt/My App/cs"), "\"/opt/My App/cs\"");
         assert_eq!(desktop_exec_word("100%"), "100%%");
         assert_eq!(desktop_exec_word("a$b"), "\"a\\$b\"");
-        // Reserved character `\` needs the Exec-level escape and the file-level escape.
         assert_eq!(
             desktop_exec_value("/opt/we\\ird/cs", &agent_args()),
             "\"/opt/we\\\\\\\\ird/cs\" agent"
@@ -341,7 +306,6 @@ mod tests {
         assert!(t.contains("<key>RunAtLoad</key>\n\t<true/>"));
         assert!(t.contains("<key>KeepAlive</key>\n\t<false/>"));
         assert!(!t.contains("StartCalendarInterval"));
-        // It must be a valid property list.
         plist::Value::from_reader_xml(t.as_bytes()).expect("valid plist");
     }
 

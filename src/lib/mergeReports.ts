@@ -1,9 +1,6 @@
+// Combine a first clean with a retry of some rules: results of the retry replace the earlier (skipped) results of the same rules.
 import type { CleanReport, RuleClean } from '../api/cleaner';
 
-/**
- * Combine a first clean with a retry of some rules: results of the retry replace the
- * earlier (skipped) results of the same rules. Totals are recomputed from the results.
- */
 export function mergeReports(prev: CleanReport, retry: CleanReport): CleanReport {
   const retried = new Map<string, RuleClean>(retry.results.map((r) => [r.ruleId, r]));
   const results = prev.results.map((r) => retried.get(r.ruleId) ?? r);
@@ -22,7 +19,6 @@ export function mergeReports(prev: CleanReport, retry: CleanReport): CleanReport
   };
 }
 
-/** Distinct app names (rule groups) that blocked a clean. */
 export function blockedApps(report: CleanReport): string[] {
   const names = new Set<string>();
   for (const r of report.results) {

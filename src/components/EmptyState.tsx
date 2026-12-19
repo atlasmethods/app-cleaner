@@ -1,3 +1,4 @@
+// Empty state component.
 import type { LucideIcon } from 'lucide-react';
 
 interface Props {

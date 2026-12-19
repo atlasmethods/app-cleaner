@@ -1,3 +1,4 @@
+// Cookies page.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Search, ShieldCheck, Trash2, Undo2, Wand2 } from 'lucide-react';
 import type { CookieDomain, DeleteResult, KeepList, ScanResult } from '../api/cookies';
@@ -18,7 +19,6 @@ import {
 export default function CookiesPage() {
   const cookieCall = useCall<CookieDomain[]>('cookies.list');
   const keepCall = useCall<KeepList>('cookies.get_keep_list');
-  // Newest keep list from a local edit; supersedes what the initial load returned.
   const [keepEdit, setKeepEdit] = useState<string[] | null>(null);
   const [actionError, setActionError] = useState<ApiCallError | null>(null);
   const [query, setQuery] = useState('');
@@ -49,7 +49,7 @@ export default function CookiesPage() {
   const chosen = useMemo(() => selectedVisible(selected, lists.all), [selected, lists.all]);
 
   const saveKeep = async (next: string[]) => {
-    setKeepEdit(next); // optimistic: the move feels instant
+    setKeepEdit(next);
     try {
       const res = await call<KeepList>('cookies.set_keep_list', { domains: next });
       setKeepEdit(res.domains);

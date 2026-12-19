@@ -1,21 +1,4 @@
-//! Free-space wiping: fill the free space of a volume with pattern data so previously
-//! deleted files cannot be recovered, then give the space back.
-//!
-//! Safety properties (a full disk left behind is a critical bug):
-//! * everything is written inside one hidden directory `.clearsweep-wipe-<16 hex>` that
-//!   this module created itself;
-//! * the directory is owned by a [`WipeGuard`] whose `Drop` removes it, so an error, a
-//!   cancellation or a panic all give the space back;
-//! * a run that was killed outright leaves a stale directory behind; the next run (and
-//!   [`remove_stale`]) removes such directories, recognised by the exact name pattern;
-//! * removing the filler files deliberately ignores the user's exclusion list (an
-//!   exclusion covering the mount would otherwise keep the disk full) and never uses
-//!   secure deletion (the files hold nothing of value). Removal still goes through
-//!   `SafeDeleter`; only if that refuses does it fall back to a plain unlink of the
-//!   files this module created.
-//!
-//! Not implemented: filling the file-system metadata (MFT records / inodes) with small
-//! files. Only file data blocks are overwritten.
+// Free-space wiping: fill the free space of a volume with pattern data so previously deleted files cannot be recovered, then give the space back.
 
 use rand::rngs::StdRng;
 use std::fs::{self, File, OpenOptions};
@@ -32,26 +15,17 @@ use crate::job::{Job, ProgressEvent};
 use crate::safety::{io_message, SafeDeleter, Safety};
 
 pub const WIPE_PREFIX: &str = ".clearsweep-wipe-";
-/// Lock file inside a wipe folder. A running wipe holds an exclusive lock on it, so a
-/// second run (another window, a scheduled task) can tell a live folder from a stale one
-/// left by a crash: the operating system drops the lock when the process dies.
 const OWNER_FILE: &str = ".owner";
-/// Largest single filler file.
 pub const MAX_FILE_BYTES: u64 = 1 << 30;
 const CHUNK: usize = 1 << 20;
 
-// ---------------------------------------------------------------- filesystem abstraction
-
-/// The two operations whose behaviour tests replace: measuring free space and writing.
 pub trait WipeFs: Send + Sync {
-    /// Bytes an unprivileged writer can still allocate on the filesystem holding `dir`.
     fn free_space(&self, dir: &Path) -> io::Result<u64>;
     fn write(&self, file: &mut File, data: &[u8]) -> io::Result<()> {
         file.write_all(data)
     }
 }
 
-/// The real thing.
 pub struct RealFs;
 
 impl WipeFs for RealFs {
@@ -66,7 +40,6 @@ pub fn free_space_of(dir: &Path) -> io::Result<u64> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(dir.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains a NUL"))?;
-    // SAFETY: `st` is plain data written by statvfs; `c` is a valid C string.
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
         return Err(io::Error::last_os_error());
@@ -80,7 +53,6 @@ pub fn free_space_of(dir: &Path) -> io::Result<u64> {
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
     let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
-    // SAFETY: all pointers are valid for the duration of the call.
     let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) };
     if ok == 0 {
         return Err(io::Error::last_os_error());
@@ -88,7 +60,6 @@ pub fn free_space_of(dir: &Path) -> io::Result<u64> {
     Ok(avail)
 }
 
-/// The error a full disk produces (ENOSPC / EDQUOT / ERROR_DISK_FULL).
 pub fn is_disk_full(e: &io::Error) -> bool {
     #[cfg(unix)]
     {
@@ -96,7 +67,6 @@ pub fn is_disk_full(e: &io::Error) -> bool {
     }
     #[cfg(windows)]
     {
-        // ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL
         matches!(e.raw_os_error(), Some(39) | Some(112))
     }
     #[cfg(not(any(unix, windows)))]
@@ -106,7 +76,6 @@ pub fn is_disk_full(e: &io::Error) -> bool {
     }
 }
 
-/// An `io::Error` that [`is_disk_full`] recognises (for simulations).
 pub fn disk_full_error() -> io::Error {
     #[cfg(unix)]
     {
@@ -118,9 +87,6 @@ pub fn disk_full_error() -> io::Error {
     }
 }
 
-// ---------------------------------------------------------------- location
-
-/// Do two paths live on the same filesystem?
 pub fn same_volume(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -143,8 +109,6 @@ pub fn same_volume(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Places where a wipe directory may be created for `mount`, best first: the mount
-/// itself, then the user's home and temp folders when they live on the same volume.
 pub fn candidate_locations(ctx: &Ctx, mount: &Path) -> Vec<PathBuf> {
     let mut v = vec![mount.to_path_buf()];
     for extra in [&ctx.env.home, &ctx.env.temp_dir] {
@@ -160,8 +124,6 @@ fn is_wipe_dir_name(name: &str) -> bool {
         .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
 
-/// Remove a wipe directory (and the filler files in it). Returns an error message when
-/// something could not be removed.
 fn remove_wipe_dir(dir: &Path, safety: &Arc<Safety>) -> std::result::Result<(), String> {
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned());
     if !name.as_deref().is_some_and(is_wipe_dir_name) {
@@ -177,13 +139,12 @@ fn remove_wipe_dir(dir: &Path, safety: &Arc<Safety>) -> std::result::Result<(), 
         Err(e) => return Err(io_message(&e)),
     }
     let parent = dir.parent().unwrap_or(dir);
-    // No exclusions, no secure deletion (see the module docs).
     let deleter = SafeDeleter::for_selection(safety.clone(), parent).ok();
     let mut first_error: Option<String> = None;
     for ent in fs::read_dir(dir).map_err(|e| io_message(&e))?.flatten() {
         let p = ent.path();
         if ent.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-            continue; // never recurse into something we did not create
+            continue;
         }
         let via_safe = deleter.as_ref().map(|d| d.remove_file(&p).is_ok());
         if via_safe != Some(true) && p.exists() {
@@ -201,8 +162,6 @@ fn remove_wipe_dir(dir: &Path, safety: &Arc<Safety>) -> std::result::Result<(), 
     }
 }
 
-/// Take the exclusive lock of a fresh wipe folder. Best effort: filesystems without
-/// lock support just run unprotected.
 fn take_lock(dir: &Path) -> Option<File> {
     let f = OpenOptions::new()
         .read(true)
@@ -214,20 +173,17 @@ fn take_lock(dir: &Path) -> Option<File> {
     Some(f)
 }
 
-/// Is a live wipe holding this folder's lock?
 fn is_live(dir: &Path) -> bool {
     match OpenOptions::new()
         .read(true)
         .write(true)
         .open(dir.join(OWNER_FILE))
     {
-        // Getting the lock means nobody holds it (it is released when `f` drops).
         Ok(f) => matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)),
         Err(_) => false,
     }
 }
 
-/// Owns a wipe directory; removes it when dropped.
 pub struct WipeGuard {
     dir: PathBuf,
     done: bool,
@@ -236,8 +192,6 @@ pub struct WipeGuard {
 }
 
 impl WipeGuard {
-    /// Create a fresh wipe directory in the first writable `candidates` entry that lies
-    /// on the same volume as `mount`.
     pub fn create(candidates: &[PathBuf], mount: &Path, safety: &Arc<Safety>) -> Result<WipeGuard> {
         let mut last: Option<io::Error> = None;
         for c in candidates {
@@ -270,12 +224,10 @@ impl WipeGuard {
         &self.dir
     }
 
-    /// Remove the directory now, reporting failure (dropping retries silently).
     pub fn cleanup(&mut self) -> std::result::Result<(), String> {
         if self.done {
             return Ok(());
         }
-        // Release (and close) the lock file first: Windows cannot delete an open file.
         self.lock.take();
         let r = remove_wipe_dir(&self.dir, &self.safety);
         if r.is_ok() {
@@ -291,9 +243,6 @@ impl Drop for WipeGuard {
     }
 }
 
-/// Remove `.clearsweep-wipe-*` directories left behind by an earlier crashed run in
-/// `dir` (never one whose owner lock is held by a running wipe). Returns the
-/// directories removed.
 pub fn remove_stale(dir: &Path, safety: &Arc<Safety>) -> Vec<PathBuf> {
     let mut removed = Vec::new();
     let Ok(rd) = fs::read_dir(dir) else {
@@ -304,7 +253,7 @@ pub fn remove_stale(dir: &Path, safety: &Arc<Safety>) -> Vec<PathBuf> {
         if is_wipe_dir_name(&name) && ent.file_type().map(|t| t.is_dir()).unwrap_or(false) {
             let p = ent.path();
             if is_live(&p) {
-                continue; // another wipe is running right now
+                continue;
             }
             if remove_wipe_dir(&p, safety).is_ok() {
                 removed.push(p);
@@ -314,15 +263,12 @@ pub fn remove_stale(dir: &Path, safety: &Arc<Safety>) -> Vec<PathBuf> {
     removed
 }
 
-// ---------------------------------------------------------------- the wipe
-
 #[derive(Debug, Clone)]
 pub struct FillFile {
     pub path: PathBuf,
     pub len: u64,
 }
 
-/// Called after every completed pass (files synced), before the next one starts.
 pub struct PassDone<'a> {
     pub dir: &'a Path,
     pub pass: usize,
@@ -332,7 +278,6 @@ pub struct PassDone<'a> {
 
 pub struct FillParams<'a> {
     pub mount: &'a Path,
-    /// Built with an EMPTY exclusion list (see the module docs).
     pub safety: Arc<Safety>,
     pub candidates: Vec<PathBuf>,
     pub patterns: Vec<Pattern>,
@@ -345,9 +290,7 @@ pub struct FillParams<'a> {
 #[derive(Debug, Clone)]
 pub struct FillReport {
     pub files: usize,
-    /// Bytes written over all passes.
     pub bytes_written: u64,
-    /// Bytes of a single pass (= the free space that was filled).
     pub bytes_per_pass: u64,
     pub free_before: Option<u64>,
     pub free_after: Option<u64>,
@@ -401,8 +344,6 @@ fn human(b: u64) -> String {
     format!("{v:.1} {}", U[i])
 }
 
-/// Fill the free space of `params.mount`'s volume once per pattern, then remove
-/// everything again. Always removes the wipe directory, also on `Err`.
 pub fn fill_free_space(params: &FillParams<'_>) -> Result<FillReport> {
     let start = Instant::now();
     let job = params.job;
@@ -411,7 +352,6 @@ pub fn fill_free_space(params: &FillParams<'_>) -> Result<FillReport> {
     }
     job.check_cancelled()?;
 
-    // Leftovers of an earlier crashed run would otherwise eat the space we measure.
     let mut stale = 0;
     for c in &params.candidates {
         stale += remove_stale(c, &params.safety).len();
@@ -467,7 +407,6 @@ pub fn fill_free_space(params: &FillParams<'_>) -> Result<FillReport> {
         Ok(files)
     })();
 
-    // Give the space back before reporting anything.
     let cleaned = guard.cleanup();
     let files = run?;
     cleaned.map_err(|e| {
@@ -489,7 +428,6 @@ pub fn fill_free_space(params: &FillParams<'_>) -> Result<FillReport> {
     })
 }
 
-/// Pass 1: create files until the disk is full.
 fn fill_pass(
     params: &FillParams<'_>,
     dir: &Path,
@@ -534,7 +472,6 @@ fn fill_pass(
             Err(e) => return Err(io_err(&path, &e)),
         }
         let len = f.metadata().map(|m| m.len()).unwrap_or(in_file);
-        // A write that hit the end of the disk may have stored part of its chunk.
         progress.done += len.saturating_sub(in_file);
         drop(f);
         files.push(FillFile { path, len });
@@ -545,7 +482,6 @@ fn fill_pass(
     Ok(files)
 }
 
-/// Passes 2..n: overwrite the same files in place with the next pattern.
 fn rewrite_pass(
     params: &FillParams<'_>,
     files: &[FillFile],

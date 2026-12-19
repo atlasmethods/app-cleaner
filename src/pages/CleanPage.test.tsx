@@ -1,3 +1,4 @@
+// Tests for CleanPage.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -137,7 +138,6 @@ describe('CleanPage selection', () => {
     expect(chrome.indeterminate).toBe(true);
     expect((screen.getByTestId('group-check-mozilla-firefox') as HTMLInputElement).checked).toBe(false);
     expect((screen.getByTestId('group-check-system') as HTMLInputElement).checked).toBe(true);
-    // rules are hidden until the group is expanded
     expect(screen.queryByTestId('rule-chrome.cache')).toBeNull();
     const user = userEvent.setup();
     await expandChrome(user);
@@ -327,7 +327,6 @@ describe('CleanPage analyze and clean', () => {
     expect(screen.getByTestId('clean-summary-total')).toHaveTextContent('Removed 300 B');
     expect(screen.getByTestId('summary-chrome.cache')).toHaveTextContent('Google Chrome - Internet Cache');
     expect(screen.getByTestId('history-link')).toHaveAttribute('href', '/clean/history');
-    // results of the old analysis are gone: it is stale after a clean
     expect(screen.queryByTestId('results')).toBeNull();
     expect(screen.getByTestId('btn-clean')).toBeDisabled();
   });

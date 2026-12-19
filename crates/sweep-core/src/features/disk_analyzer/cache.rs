@@ -1,13 +1,11 @@
-//! A tiny LRU keyed by scan id, shared by the disk analyzer and the duplicate finder.
+// A tiny LRU keyed by scan id, shared by the disk analyzer and the duplicate finder.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// Keeps at most `cap` entries; inserting beyond that evicts the least recently used.
 pub(crate) struct LruCache<T> {
     cap: usize,
-    /// Most recently used last.
     entries: VecDeque<(String, Arc<Mutex<T>>)>,
 }
 
@@ -29,7 +27,6 @@ impl<T> LruCache<T> {
         arc
     }
 
-    /// Look up and mark as most recently used.
     pub fn get(&mut self, id: &str) -> Option<Arc<Mutex<T>>> {
         let pos = self.entries.iter().position(|(k, _)| k == id)?;
         let e = self.entries.remove(pos)?;
@@ -44,8 +41,6 @@ impl<T> LruCache<T> {
     }
 }
 
-/// Process-wide store of scans, one [`LruCache`] per app data directory so independent
-/// instances (and parallel tests, each with its own data dir) never evict each other.
 pub(crate) struct ScanStore<T> {
     cap: usize,
     map: OnceLock<Mutex<HashMap<PathBuf, LruCache<T>>>>,
@@ -90,7 +85,7 @@ mod tests {
         for i in 0..3 {
             c.insert(format!("s{i}"), i);
         }
-        assert!(c.get("s0").is_some()); // s0 is now the freshest
+        assert!(c.get("s0").is_some());
         c.insert("s3".into(), 3);
         assert_eq!(c.len(), 3);
         assert!(c.get("s1").is_none(), "s1 was the least recently used");

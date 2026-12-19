@@ -1,6 +1,4 @@
-//! `health.fix`: performs ONLY what the caller lists. Nothing is decided here: the UI passes
-//! the selections the user reviewed, and every id is looked up again on the server (an id only
-//! *selects*; a stale, unknown or unsafe id is refused and reported, never acted on).
+// `health.fix`: performs ONLY what the caller lists.
 
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -18,7 +16,6 @@ use super::analyze::{self, background_apps, fmt_bytes, plural, scoped, startup_c
 use super::model::{FixReport, ItemResult, Part, PartResult, PartStatus};
 use super::store;
 
-/// What to do. Everything is opt-in; an empty request is refused by the handler.
 #[derive(Debug, Clone, Default)]
 pub struct FixRequest {
     pub privacy: bool,
@@ -26,8 +23,6 @@ pub struct FixRequest {
     pub startup_ids: Vec<String>,
     pub sleep_app_ids: Vec<String>,
     pub update_ids: Vec<String>,
-    /// What to do with rules whose browser is running. The Health Check is interactive, so
-    /// `Ask` behaves like `Skip` here (the result lists the blocked apps for the UI to ask).
     pub close_apps: CloseBrowsers,
 }
 
@@ -70,8 +65,6 @@ fn dedupe(ids: &[String]) -> Vec<String> {
         .cloned()
         .collect()
 }
-
-// ---------------------------------------------------------------- privacy / space
 
 fn describe_removed(bytes: u64, files: u64, rows: u64) -> String {
     let mut parts = Vec::new();
@@ -171,8 +164,6 @@ fn clean_part(
     Ok(p)
 }
 
-// ---------------------------------------------------------------- items
-
 fn refused(id: &str, name: &str, why: &str) -> ItemResult {
     ItemResult {
         id: id.to_string(),
@@ -202,7 +193,6 @@ fn summarize_items(part: Part, items: Vec<ItemResult>, what: &str) -> PartResult
     p
 }
 
-/// The pre-fix state of startup items and apps: what was on offer when the user decided.
 struct Snapshot {
     analysis: optimizer::Analysis,
 }
@@ -235,7 +225,6 @@ fn startup_part(ctx: &Ctx, ids: &[String], snap: &Snapshot, job: &Job) -> PartRe
             continue;
         }
         if !e.item.enabled {
-            // Already what the user wants; nothing to change.
             items.push(ItemResult {
                 id,
                 name,
@@ -338,7 +327,6 @@ fn updates_part(ctx: &Ctx, ids: &[String], job: &Job) -> Result<PartResult> {
         }
     }
     if !valid.is_empty() {
-        // The updater matches the ids against a fresh listing and refuses unknown ones.
         let v = dispatch(ctx, "software_updater.update", json!({ "ids": valid }), job)?;
         for r in v["results"].as_array().cloned().unwrap_or_default() {
             items.push(ItemResult {
@@ -358,8 +346,6 @@ fn updates_part(ctx: &Ctx, ids: &[String], job: &Job) -> Result<PartResult> {
     }
     Ok(summarize_items(Part::Updates, items, "updated"))
 }
-
-// ---------------------------------------------------------------- driver
 
 fn run_part(
     ctx: &Ctx,
@@ -394,7 +380,6 @@ fn run_part(
     }
 }
 
-/// Do what `req` lists, part by part (cancellable in between), then re-scan.
 pub fn fix(ctx: &Ctx, req: &FixRequest, job: &Job) -> Result<FixReport> {
     let parts = req.parts();
     if parts.is_empty() {
@@ -402,7 +387,6 @@ pub fn fix(ctx: &Ctx, req: &FixRequest, job: &Job) -> Result<FixReport> {
             "nothing to fix: no part was selected",
         ));
     }
-    // One slice per part plus one for the final re-scan.
     let slices = parts.len() as f64 + 1.0;
     let mut results: Vec<PartResult> = Vec::with_capacity(parts.len());
     let mut snap: Option<Snapshot> = None;
@@ -457,7 +441,6 @@ pub fn fix(ctx: &Ctx, req: &FixRequest, job: &Job) -> Result<FixReport> {
         });
         match fresh {
             Ok(report) => {
-                // The result is fresh news for the Home tab; failing to store it is not fatal.
                 let _ = store::save(ctx, &report);
                 return Ok(FixReport {
                     parts: results,
@@ -469,7 +452,6 @@ pub fn fix(ctx: &Ctx, req: &FixRequest, job: &Job) -> Result<FixReport> {
             Err(e) => return Err(e),
         }
     }
-    // What was stored no longer describes the machine.
     store::clear(ctx);
     Ok(FixReport {
         parts: results,

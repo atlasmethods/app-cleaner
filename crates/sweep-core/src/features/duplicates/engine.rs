@@ -1,5 +1,4 @@
-//! The duplicate search: walk, group by cheap keys, drop hard links, then confirm by
-//! content (partial hash, then full BLAKE3) in parallel.
+// The duplicate search: walk, group by cheap keys, drop hard links, then confirm by content (partial hash, then full BLAKE3) in parallel.
 
 use rayon::prelude::*;
 use serde::Serialize;
@@ -20,7 +19,6 @@ use crate::features::disk_analyzer::walk::{
 use crate::job::{Job, ProgressEvent};
 use crate::safety::{io_message, ExcludeSet, Protected};
 
-/// Bytes read from each end of a file for the partial hash.
 pub const PARTIAL_BYTES: u64 = 4096;
 const READ_BUF: usize = 256 * 1024;
 const MAX_ERROR_SAMPLES: usize = 20;
@@ -43,7 +41,6 @@ pub struct Options {
     pub include_system: bool,
     pub skip_zero_byte: bool,
     pub follow_links: bool,
-    /// Compare names ignoring case (Windows and macOS).
     pub case_insensitive_names: bool,
 }
 
@@ -51,7 +48,6 @@ pub struct Options {
 pub struct DupFile {
     pub path: String,
     pub bytes: u64,
-    /// Unix seconds.
     pub modified: i64,
 }
 
@@ -64,7 +60,6 @@ pub struct GroupKey {
     pub bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modified: Option<i64>,
-    /// Hex BLAKE3 of the whole content (content matches only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hash: Option<String>,
 }
@@ -94,13 +89,10 @@ struct Candidate {
     id: Option<FileId>,
 }
 
-/// Bytes wasted by a group: everything except its biggest member.
 pub fn wasted_of(files: &[DupFile]) -> u64 {
     let total: u64 = files.iter().map(|f| f.bytes).sum();
     total - files.iter().map(|f| f.bytes).max().unwrap_or(0)
 }
-
-// ---------------------------------------------------------------- hashing
 
 #[derive(Debug)]
 pub enum HashError {
@@ -114,8 +106,6 @@ impl From<io::Error> for HashError {
     }
 }
 
-/// Streaming BLAKE3 of the whole file. `on_bytes` sees every chunk size; cancellation is
-/// polled between chunks.
 pub fn hash_file(
     path: &Path,
     job: &Job,
@@ -138,9 +128,6 @@ pub fn hash_file(
     Ok(h.finalize())
 }
 
-/// Hash of the first and last [`PARTIAL_BYTES`] of a file of `size` bytes. A file that
-/// fits in both windows (`size <= 2 * PARTIAL_BYTES`) is read completely, so its partial
-/// hash *is* its full hash (the second element is `true`).
 pub fn partial_hash(path: &Path, size: u64) -> io::Result<(blake3::Hash, bool)> {
     let mut f = File::open(path)?;
     let mut h = blake3::Hasher::new();
@@ -159,8 +146,6 @@ pub fn partial_hash(path: &Path, size: u64) -> io::Result<(blake3::Hash, bool)> 
     h.update(&tail);
     Ok((h.finalize(), false))
 }
-
-// ---------------------------------------------------------------- walking
 
 struct Errors {
     count: u64,
@@ -235,7 +220,6 @@ fn collect(
                     continue;
                 }
             };
-            // Symlinked files are never candidates (their target is found on its own).
             if !ent.file_type().is_file() || ent.path_is_symlink() {
                 continue;
             }
@@ -284,27 +268,22 @@ fn collect(
     Ok(out)
 }
 
-// ---------------------------------------------------------------- grouping
-
 #[derive(Hash, PartialEq, Eq)]
 struct Key(Option<String>, Option<u64>, Option<i64>);
 
 fn key_of(c: &Candidate, m: &MatchBy) -> Key {
     Key(
         m.name.then(|| c.name_key.clone()),
-        // Equal content implies equal size, so size always narrows a content search.
         (m.size || m.content).then_some(c.bytes),
         m.modified.then_some(c.modified),
     )
 }
 
-/// Keep one name per file: later names of the same `(dev, inode)` are dropped.
 fn dedupe_links(group: Vec<Candidate>) -> Vec<Candidate> {
     let mut seen: std::collections::HashSet<FileId> = std::collections::HashSet::new();
     let mut out = Vec::with_capacity(group.len());
     for mut c in group {
         if c.id.is_none() {
-            // Windows: identity needs a handle; only worth it for group members.
             if let Ok(meta) = fs::symlink_metadata(&c.path) {
                 c.id = file_identity(Path::new(&c.path), &meta).map(|i| i.id);
             }
@@ -343,7 +322,6 @@ fn make_group(files: Vec<DupFile>, key: GroupKey) -> Group {
     }
 }
 
-/// Search `roots` for duplicates.
 pub fn find(
     ctx: &Ctx,
     roots: &[PathBuf],
@@ -372,7 +350,6 @@ pub fn find(
         .map(|(k, v)| (k, dedupe_links(v)))
         .filter(|(_, v)| v.len() > 1)
         .collect();
-    // Deterministic order regardless of hash-map iteration.
     stage1.sort_by(|a, b| a.1[0].path.cmp(&b.1[0].path));
     job.check_cancelled()?;
 
@@ -426,7 +403,6 @@ fn confirm_by_content(
         .map_err(|e| ApiError::internal(format!("cannot start hashing threads: {e}")))?;
     let throttle = Throttle::new(100);
 
-    // ---- stage 2: partial hash of every member
     let flat: Vec<(usize, Candidate)> = stage1
         .into_iter()
         .enumerate()
@@ -465,7 +441,6 @@ fn confirm_by_content(
     });
     job.check_cancelled()?;
 
-    // Regroup by (group, partial hash); keep only real candidates for a full hash.
     type Sub = Vec<(Candidate, bool)>;
     let mut subs: HashMap<(usize, [u8; 32]), Sub> = HashMap::new();
     let mut order: Vec<(usize, [u8; 32])> = Vec::new();
@@ -485,7 +460,6 @@ fn confirm_by_content(
         .collect();
     work.sort_by(|a, b| a.2[0].0.path.cmp(&b.2[0].0.path));
 
-    // ---- stage 3: full hash where the partial hash did not already cover the file
     let to_hash_bytes: u64 = work
         .iter()
         .filter(|(_, _, v)| !v[0].1)

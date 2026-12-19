@@ -1,4 +1,4 @@
-//! Static frontend: embedded `dist/` (read from disk in debug builds) or a directory override.
+// Static frontend: embedded `dist/` (read from disk in debug builds) or a directory override.
 
 use axum::extract::State;
 use axum::http::{header, HeaderValue, StatusCode, Uri};
@@ -37,7 +37,6 @@ pub async fn handler(State(state): State<Arc<AppState>>, uri: Uri) -> Response {
         Some(d) => (rel, d),
         None => {
             let last = rel.rsplit('/').next().unwrap_or(rel);
-            // Missing asset files are real 404s; extension-less routes fall back to the SPA shell.
             if last.contains('.') {
                 return (StatusCode::NOT_FOUND, "not found").into_response();
             }

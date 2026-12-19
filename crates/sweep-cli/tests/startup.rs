@@ -1,6 +1,4 @@
-//! Real-binary checks for the startup manager, optimizer and browser plugins against a
-//! throwaway HOME (no fakes for the file system; the PATH is empty so no external tool
-//! such as `systemctl` or `crontab` is ever run).
+// Real-binary checks for the startup manager, optimizer and browser plugins against a throwaway HOME (no fakes for the file system
 
 use serde_json::{json, Value};
 use std::fs;
@@ -80,7 +78,6 @@ fn real_xdg_autostart_toggle_in_a_temp_home() {
         "byte-exact after re-enabling"
     );
 
-    // remove -> backup -> restore
     let (ok, r) = call(
         d.path(),
         "startup.remove",

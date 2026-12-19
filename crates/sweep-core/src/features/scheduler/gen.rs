@@ -1,4 +1,4 @@
-//! Pure generators for every OS scheduler format (no I/O; see `sync.rs` for the effects).
+// Pure generators for every OS scheduler format (no I/O; see `sync.rs` for the effects).
 
 use crate::osjobs::{self, CalendarSlot, LaunchTrigger};
 
@@ -9,8 +9,6 @@ const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 pub fn day_name(d: u8) -> &'static str {
     DAYS[usize::from(d.clamp(1, 7)) - 1]
 }
-
-// ---------------------------------------------------------------- names
 
 pub fn systemd_unit_base(id: &str) -> String {
     format!("clearsweep-{id}")
@@ -38,9 +36,6 @@ pub fn cron_tag(id: &str) -> String {
     format!("{CRON_TAG_PREFIX}{id}")
 }
 
-// ---------------------------------------------------------------- systemd
-
-/// The `OnCalendar=` expression of `s` (`on_login` has none).
 pub fn on_calendar(s: &Schedule) -> Option<String> {
     let (h, m) = s.hm();
     match s.frequency {
@@ -65,7 +60,6 @@ pub fn systemd_service(s: &Schedule, exe: &str) -> String {
     )
 }
 
-/// `None` for `on_login` (handled by an autostart entry instead).
 pub fn systemd_timer(s: &Schedule) -> Option<String> {
     let cal = on_calendar(s)?;
     Some(format!(
@@ -73,8 +67,6 @@ pub fn systemd_timer(s: &Schedule) -> Option<String> {
         osjobs::one_line(&s.name),
     ))
 }
-
-// ---------------------------------------------------------------- XDG (on_login)
 
 pub fn login_desktop_entry(s: &Schedule, exe: &str) -> String {
     osjobs::desktop_entry(
@@ -85,15 +77,10 @@ pub fn login_desktop_entry(s: &Schedule, exe: &str) -> String {
     )
 }
 
-// ---------------------------------------------------------------- cron
-
-/// cron day-of-week: 0 = Sunday.
 fn cron_dow(d: u8) -> u8 {
     d % 7
 }
 
-/// The crontab line for `s`, tagged so it can be found again. `None` when cron cannot express
-/// the schedule (`on_login` is handled by an autostart entry).
 pub fn cron_line(s: &Schedule, exe: &str) -> Option<String> {
     let (h, m) = s.hm();
     let when = match s.frequency {
@@ -122,13 +109,10 @@ fn is_tagged(line: &str, id: &str) -> bool {
             .is_some_and(char::is_whitespace)
 }
 
-/// Does the crontab contain a line tagged for schedule `id`?
 pub fn cron_has(text: &str, id: &str) -> bool {
     text.split_inclusive('\n').any(|l| is_tagged(l, id))
 }
 
-/// `text` with the lines tagged for `id` replaced by `new` (in place of the first one, else
-/// appended) or, for `None`, removed. Every other line is kept byte for byte.
 pub fn cron_upsert(text: &str, id: &str, new: Option<&str>) -> String {
     let mut out = String::with_capacity(text.len() + 128);
     let mut placed = false;
@@ -153,9 +137,6 @@ pub fn cron_upsert(text: &str, id: &str, new: Option<&str>) -> String {
     out
 }
 
-// ---------------------------------------------------------------- Windows
-
-/// Arguments of `schtasks` that create (or replace) the task for `s`.
 pub fn schtasks_create_args(s: &Schedule, exe: &str) -> Vec<String> {
     let (h, m) = s.hm();
     let mut a: Vec<String> = ["/create", "/f", "/tn"]
@@ -214,8 +195,6 @@ pub fn schtasks_delete_args(id: &str) -> Vec<String> {
         "/f".to_string(),
     ]
 }
-
-// ---------------------------------------------------------------- launchd
 
 pub fn launchd_slots(s: &Schedule) -> Vec<CalendarSlot> {
     let (h, m) = s.hm();

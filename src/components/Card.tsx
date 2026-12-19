@@ -1,3 +1,4 @@
+// Card component.
 import type { ReactNode } from 'react';
 
 interface Props {
@@ -8,8 +9,6 @@ interface Props {
 }
 
 export function Card({ title, children, className = '', testId }: Props) {
-  // A card whose body runs edge to edge (`!p-0`, list rows with their own padding) still needs
-  // its title inset from the border.
   const flush = /(^|\s)!p-0(\s|$)/.test(className);
   return (
     <section

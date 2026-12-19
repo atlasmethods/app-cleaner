@@ -1,7 +1,4 @@
-/**
- * Opening the app in a browser: token handling, the friendly page without a token, deep links,
- * unknown routes, history navigation, idle exit, and rejection of cross-origin requests.
- */
+// Opening the app in a browser: token handling, the friendly page without a token, deep links, unknown routes, history navigation, idle exit
 import { test as plain, expect as plainExpect } from '@playwright/test';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -34,7 +31,6 @@ test.describe('without a valid token', () => {
     const second = await context.newPage();
     await second.goto(server.origin + '/');
     await expect(second.getByTestId('page-auth-required')).toBeVisible();
-    // The first tab is unaffected.
     await first.getByTestId('tab-tools').click();
     await expect(first.getByTestId('page-tools')).toBeVisible();
   });
@@ -87,7 +83,6 @@ test('the browser back button walks back through the pages', async ({ app }) => 
   await expect(app.getByTestId('page-home')).toBeVisible();
   await app.goForward();
   await expect(app.getByTestId('page-tools')).toBeVisible();
-  // The app bar back button goes to the parent, not through history.
   await app.getByTestId('tile-cookies').click();
   await app.getByTestId('appbar-back').click();
   await expect(app.getByTestId('page-tools')).toBeVisible();
@@ -117,7 +112,6 @@ test.describe('server stopped', () => {
 
 test.describe('every page without a backend', () => {
   test.use({ allowHttpStatuses: [0] });
-  // Pages that call the backend as soon as they open; the others are static until you act.
   const LOADS_ON_OPEN = ['/clean', '/clean/history', '/performance', '/settings', '/settings/schedules', '/tools/uninstall',
     '/tools/updater', '/tools/startup', '/tools/plugins', '/tools/restore', '/tools/sysinfo', '/tools/cookies', '/tools/disk', '/tools/wiper'];
   test('show "Backend unreachable" with a retry, never a blank or broken page', async ({ page }) => {
@@ -145,8 +139,6 @@ test.describe('every page without a backend', () => {
   });
 });
 
-// ---------------------------------------------------------------- separate servers
-
 plain.describe('idle exit and cross-origin', () => {
   plain('the server exits after the last tab closes (short --idle-timeout)', async ({ browser }) => {
     plain.setTimeout(60_000);
@@ -155,7 +147,6 @@ plain.describe('idle exit and cross-origin', () => {
       const page = await (await browser.newContext()).newPage();
       await page.goto(info.url);
       await plainExpect(page.getByTestId('tab-home')).toBeVisible();
-      // Heartbeats keep it alive well past one timeout while the tab is open.
       await page.waitForTimeout(3000);
       plainExpect(child.exitCode).toBeNull();
       const exited = new Promise<number | null>((r) => child.once('exit', (code) => r(code)));
@@ -169,7 +160,6 @@ plain.describe('idle exit and cross-origin', () => {
 
   plain('requests from another origin are rejected', async ({ browser }) => {
     const { info, stop } = await startServer();
-    // A tiny "evil" page on another port that tries to use the API with the stolen token.
     const evil = http.createServer((_q, res) => {
       res.setHeader('content-type', 'text/html');
       res.end('<!doctype html><title>evil</title><p>hi</p>');
@@ -199,7 +189,7 @@ plain.describe('idle exit and cross-origin', () => {
               headers: { 'Content-Type': 'text/plain' },
               body: JSON.stringify({ callId: 'x', method: 'settings.get', params: {} }),
             });
-            out.noToken = `type ${r.type}`; // opaque: the page cannot read it either way
+            out.noToken = `type ${r.type}`;
           } catch (e) {
             out.noToken = `blocked: ${(e as Error).name}`;
           }
@@ -207,10 +197,8 @@ plain.describe('idle exit and cross-origin', () => {
         },
         { target: info.origin, token: info.token },
       );
-      // With a custom header the browser sends a preflight, which the server refuses (no CORS grant).
       plainExpect(result.withToken).toMatch(/^blocked: TypeError$/);
 
-      // Even a request that reaches the server with the right token is refused when its Origin is foreign.
       const status = await new Promise<number>((resolve, reject) => {
         const req = http.request(
           `${info.origin}/api/call`,
@@ -228,7 +216,6 @@ plain.describe('idle exit and cross-origin', () => {
       });
       plainExpect(status).toBe(403);
 
-      // DNS rebinding: a foreign Host header is refused before anything else.
       const hostStatus = await new Promise<number>((resolve, reject) => {
         const req = http.request(info.origin + '/', { headers: { Host: 'evil.example:1234' } }, (res) => {
           res.resume();

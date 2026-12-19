@@ -1,15 +1,4 @@
-//! Drive wiper: overwrite the free space of a volume, or a whole drive.
-//!
-//! Methods (JSON, camelCase):
-//! - `wiper.list_drives` -> `[{name, mount, fs, total, available, removable, isSystem,
-//!   device?, wholeDisk?}]` (mounted volumes)
-//! - `wiper.list_devices` -> `{supported, devices: [{device, sizeBytes, removable, model,
-//!   partitions, mounts, swap, holders, isSystem}]}` (whole disks; Linux)
-//! - `wiper.wipe_free_space { mount, passes: 1|3|7|35 }` -> report (see [`freespace`])
-//! - `wiper.wipe_drive { device, passes, confirm }` -> report (see [`drive`])
-//!
-//! Overwriting cannot be guaranteed on SSDs (wear levelling, TRIM), copy-on-write or
-//! journaling filesystems and snapshotted volumes; the UI says so.
+// Drive wiper: overwrite the free space of a volume, or a whole drive.
 
 pub mod devices;
 pub mod drive;
@@ -33,7 +22,6 @@ use crate::safety::{is_within, key_of_path, ExcludeSet, Safety};
 use drive::{valid_passes, DriveBackend, RealBackend};
 use freespace::{fill_free_space, FillParams, FillReport, RealFs, WipeFs, MAX_FILE_BYTES};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "wiper.list_drives",
     "wiper.list_devices",
@@ -48,24 +36,18 @@ pub fn register(r: &mut Registry) {
     r.add("wiper.wipe_drive", wipe_drive);
 }
 
-// ---------------------------------------------------------------- list_drives
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DriveInfo {
     #[serde(flatten)]
     volume: Volume,
-    /// Contains the operating system: entire-drive wiping is never offered for it.
     is_system: bool,
-    /// Device node / drive letter of the volume (`/dev/sda1`, `C:`, `/dev/disk3s1`).
     #[serde(skip_serializing_if = "Option::is_none")]
     device: Option<String>,
-    /// The physical disk that volume lives on (`/dev/sda`), when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     whole_disk: Option<String>,
 }
 
-/// Is a volume mounted at `mount` part of the operating system?
 pub fn is_system_mount(ctx: &Ctx, mount: &str, root_volume: Option<&str>) -> bool {
     if root_volume == Some(mount) {
         return true;
@@ -81,7 +63,6 @@ pub fn is_system_mount(ctx: &Ctx, mount: &str, root_volume: Option<&str>) -> boo
     }
 }
 
-/// The mount that contains the environment's root directory (the system drive).
 fn root_volume<'a>(ctx: &Ctx, vols: &'a [Volume]) -> Option<&'a str> {
     vols.iter()
         .filter(|v| is_within(&ctx.env.root, Path::new(&v.mount)))
@@ -148,8 +129,6 @@ fn list_drives(ctx: &Ctx, _params: Value, _job: &Job) -> Result<Value> {
     Ok(serde_json::to_value(infos)?)
 }
 
-// ---------------------------------------------------------------- list_devices
-
 fn list_devices(ctx: &Ctx, _params: Value, _job: &Job) -> Result<Value> {
     if ctx.env.os != Os::Linux {
         return Ok(json!({"supported": false, "devices": []}));
@@ -176,8 +155,6 @@ fn list_devices(ctx: &Ctx, _params: Value, _job: &Job) -> Result<Value> {
     Ok(json!({"supported": true, "devices": devs}))
 }
 
-// ---------------------------------------------------------------- wipe_free_space
-
 #[derive(Debug, Deserialize)]
 struct FreeParams {
     mount: String,
@@ -199,7 +176,6 @@ fn report_json(mount: &Path, passes: u32, r: &FillReport) -> Value {
     })
 }
 
-/// Wipe the free space of `mount` (which the caller has validated) using `fs`.
 pub fn run_free_space_wipe(
     ctx: &Ctx,
     mount: &Path,
@@ -209,7 +185,6 @@ pub fn run_free_space_wipe(
     max_file: u64,
     on_pass_done: Option<&dyn Fn(&freespace::PassDone<'_>)>,
 ) -> Result<FillReport> {
-    // Exclusions must not be able to keep the filler files (and the disk full) around.
     let safety = Arc::new(Safety::new(&ctx.env, ExcludeSet::empty()));
     fill_free_space(&FillParams {
         mount,
@@ -239,8 +214,6 @@ fn wipe_free_space(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     let report = run_free_space_wipe(ctx, &mount, p.passes, &RealFs, job, MAX_FILE_BYTES, None)?;
     Ok(report_json(&mount, p.passes, &report))
 }
-
-// ---------------------------------------------------------------- wipe_drive
 
 fn wipe_drive(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     drive::wipe_drive(ctx, params, job, &RealBackend)

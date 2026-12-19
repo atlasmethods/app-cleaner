@@ -1,5 +1,4 @@
-//! Handler-level tests: exact command lines through `MockRunner`, elevation wrapping,
-//! system-package refusal, leftover safety, and the Windows registry flows via a fake.
+// Handler-level tests: exact command lines through `MockRunner`, elevation wrapping, system-package refusal, leftover safety
 
 use serde_json::{json, Value};
 use std::fs;
@@ -57,8 +56,6 @@ fn all_methods_are_registered() {
     assert_eq!(METHODS.len(), 7);
 }
 
-// ---------------------------------------------------------------- list
-
 #[test]
 fn list_queries_only_installed_managers_and_sorts() {
     let (_d, c, m) = ctx_for(Os::Linux);
@@ -81,7 +78,6 @@ fn list_queries_only_installed_managers_and_sorts() {
         .map(|e| e["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["bash", "firefox", "gimp", "GIMP", "snapd"]);
-    // exact command lines; rpm / pacman / brew were never touched
     assert_eq!(
         calls(&m),
         [
@@ -110,7 +106,6 @@ fn list_queries_only_installed_managers_and_sorts() {
         .find(|e| e["id"] == "dpkg:bash")
         .unwrap();
     assert_eq!(bash["isSystem"], true);
-    // camelCase keys, optional ones omitted
     assert!(bash.get("installDate").is_none());
     assert!(bash.get("icon").is_none());
 }
@@ -156,12 +151,9 @@ fn a_failing_tool_is_skipped_not_fatal() {
     );
     let v = call(&c, "uninstall.list", Value::Null).unwrap();
     assert_eq!(v.as_array().unwrap().len(), 1);
-    // nothing installed and no tools at all -> just an empty list
     let (_d2, c2, _m2) = ctx_for(Os::Linux);
     assert_eq!(call(&c2, "uninstall.list", Value::Null).unwrap(), json!([]));
 }
-
-// ---------------------------------------------------------------- run: dpkg + elevation
 
 #[test]
 fn run_dpkg_elevated_runs_apt_get_directly_after_a_dry_run() {
@@ -339,8 +331,6 @@ fn run_rejects_unknown_ids_and_never_builds_commands_from_them() {
     );
 }
 
-// ---------------------------------------------------------------- run: other managers
-
 #[test]
 fn run_rpm_uses_dnf_after_checking_requirements() {
     let (_d, c, m) = ctx_for(Os::Linux);
@@ -365,7 +355,6 @@ fn run_rpm_uses_dnf_after_checking_requirements() {
     .unwrap();
     assert_eq!(r["ok"], true);
     assert!(calls(&m).contains(&"dnf remove -y firefox".to_string()));
-    // a library other packages need is reported instead of removed
     m.on(
         "rpm",
         &["-q", "--whatrequires", "libfoo"],
@@ -444,7 +433,6 @@ fn run_pacman_flatpak_snap_and_brew_command_lines() {
     ] {
         assert!(cs.contains(&expected.to_string()), "{expected} in {cs:?}");
     }
-    // snap remove is elevated when we are not root; flatpak and brew never are
     let (_d2, c2, m2) = ctx_for(Os::Linux);
     m2.on(
         "snap",
@@ -484,18 +472,14 @@ fn run_appimage_deletes_file_and_launcher_via_safe_deleter() {
     assert_eq!(r["ok"], true, "{r}");
     assert!(!img.exists());
     assert!(!dd.join("obsidian.desktop").exists());
-    // the config dir is only *reported* as a leftover, not deleted yet
     assert!(cfg.exists());
     let left = r["leftovers"].as_array().unwrap();
     assert_eq!(left.len(), 1);
     assert_eq!(left[0]["path"], cfg.to_string_lossy().as_ref());
     assert_eq!(left[0]["kind"], "config");
-    // gone from the list afterwards
     let l = call(&c, "uninstall.list", Value::Null).unwrap();
     assert!(l.as_array().unwrap().is_empty());
 }
-
-// ---------------------------------------------------------------- leftovers
 
 #[test]
 fn remove_leftovers_deletes_only_what_the_scan_returns() {
@@ -509,7 +493,6 @@ fn remove_leftovers_deletes_only_what_the_scan_returns() {
     fs::create_dir_all(&docs).unwrap();
     fs::write(docs.join("keep.txt"), "keep").unwrap();
 
-    // Not uninstalled through ClearSweep: nothing may be deleted, even for a matching folder.
     let e = call(
         &c,
         "uninstall.remove_leftovers",
@@ -560,7 +543,6 @@ fn remove_leftovers_refuses_while_the_app_is_still_installed() {
         ("Firefox", "dpkg:something-else"),
         ("whatever", "dpkg:firefox"),
     ] {
-        // Unrecorded: refused before anything else is looked at.
         let e = call(
             &c,
             "uninstall.remove_leftovers",
@@ -579,7 +561,6 @@ fn remove_leftovers_refuses_while_the_app_is_still_installed() {
         assert!(e.message.contains("still installed"), "{}", e.message);
     }
     assert!(cfg.exists());
-    // validation
     let e = call(
         &c,
         "uninstall.remove_leftovers",
@@ -590,8 +571,6 @@ fn remove_leftovers_refuses_while_the_app_is_still_installed() {
     let e = call(&c, "uninstall.leftovers", json!({"name": "  ", "id": "y"})).unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidParams);
 }
-
-// ---------------------------------------------------------------- Windows
 
 struct FakeReg(Vec<RegEntry>);
 impl UninstallRegistry for FakeReg {
@@ -695,7 +674,6 @@ fn windows_machine_wide_uninstall_is_elevated_and_msi_install_switch_becomes_uni
         "{script}"
     );
     assert!(script.contains("-Verb RunAs"));
-    // already elevated: no wrapper
     let (_d2, c2, m2) = ctx_for(Os::Windows);
     m2.on("MsiExec.exe", &[&format!("/X{GUID}")], CmdOutput::ok(""));
     let r = with_registry(FakeReg(win_entries()), || {
@@ -726,7 +704,6 @@ fn windows_refusals_system_component_and_no_remove() {
         run("windows:hklm64:Sys", false).unwrap_err().code,
         ErrorCode::PermissionDenied
     );
-    // NoRemove entries cannot be uninstalled at all, force or not
     assert_eq!(
         run("windows:hklm64:Locked", true).unwrap_err().code,
         ErrorCode::InvalidParams
@@ -750,7 +727,6 @@ fn windows_repair_command_lines() {
     .unwrap();
     assert_eq!(r["ok"], true);
     assert_eq!(calls(&m), [format!("msiexec /fa {GUID}")]);
-    // an entry without repair support is refused
     let e = with_registry(FakeReg(win_entries()), || {
         with_elevation(true, || {
             call(&c, "uninstall.repair", json!({"id": "windows:hkcu:MyTool"}))
@@ -904,8 +880,6 @@ fn windows_only_methods_are_unsupported_elsewhere() {
     }
 }
 
-// ---------------------------------------------------------------- macOS
-
 #[test]
 fn macos_app_goes_to_the_trash_through_finder_and_bundle_id_is_reported() {
     let (_d, c, m) = ctx_for(Os::MacOs);
@@ -943,9 +917,7 @@ fn macos_app_goes_to_the_trash_through_finder_and_bundle_id_is_reported() {
         .iter()
         .any(|p| p.ends_with("org.example.widget.plist")));
     assert_eq!(calls(&m).last().unwrap(), &format!("osascript -e {script}"));
-    // (the mocked Finder did not really move it, so do that now)
     fs::remove_dir_all(&app).unwrap();
-    // Removal uses the bundle id ClearSweep recorded, not one supplied by the client.
     let res = call(
         &c,
         "uninstall.remove_leftovers",

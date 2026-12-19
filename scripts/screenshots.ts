@@ -1,10 +1,4 @@
-/**
- * Regenerates docs/screenshots/*.png and docs/screenshots/INDEX.md: every page in a meaningful
- * state against throwaway fake machines (browser mode, real server), 380x640 light by default,
- * a few in dark, one at 320 px and some at 1280x800.
- *
- *   pnpm build && cargo build -p sweep-cli --features testutil && pnpm screenshots
- */
+// Regenerates docs/screenshots/*.png and docs/screenshots/INDEX.md: every page in a meaningful state against throwaway fake machines (browser mode, real server)
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -103,7 +97,7 @@ async function shoot(page: Page, name: string, caption: string, view: View = {})
   const theme = view.scheme ?? 'light';
   const prefix = view.w && view.w >= 900 ? 'wide-' : view.scheme === 'dark' ? 'dark-' : view.w === 320 ? 'w320-' : '';
   const file = `${prefix}${name}.png`;
-  await page.waitForTimeout(250); // let transitions settle
+  await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(OUT, file) });
   shots.push({ file, caption, size: `${view.w ?? 380}x${view.h ?? 640}`, theme });
 }

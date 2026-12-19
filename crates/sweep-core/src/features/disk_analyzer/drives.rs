@@ -1,4 +1,4 @@
-//! Mounted volumes, shared by `disk_analyzer.list_drives` and `wiper.list_drives`.
+// Mounted volumes, shared by `disk_analyzer.list_drives` and `wiper.list_drives`.
 
 use ::sysinfo as si;
 use serde::Serialize;
@@ -7,11 +7,9 @@ use std::path::{Path, PathBuf};
 use crate::ctx::{Ctx, Os};
 use crate::safety::is_within;
 
-/// One mounted, real (non-pseudo) volume.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Volume {
-    /// Volume label / device name as reported by the OS (may be empty).
     pub name: String,
     pub mount: String,
     pub fs: String,
@@ -20,7 +18,6 @@ pub struct Volume {
     pub removable: bool,
 }
 
-/// Filesystems that never hold user data.
 const PSEUDO_FS: &[&str] = &[
     "proc",
     "sysfs",
@@ -53,19 +50,10 @@ const PSEUDO_FS: &[&str] = &[
     "fuse.sshfs-dummy",
 ];
 
-/// Where RAM-backed filesystems belong to the system rather than to the user.
 const SYSTEM_TMPFS_PREFIXES: &[&str] = &[
     "/dev", "/run", "/sys", "/proc", "/tmp", "/var", "/snap", "/boot", "/mnt/wsl", "/tmpfs",
 ];
 
-/// Should this mount be hidden from drive pickers?
-///
-/// Excluded: kernel pseudo filesystems (`proc`, `sysfs`, cgroups, ...), read-only snap
-/// images (`squashfs`), and RAM filesystems (`tmpfs`, `ramfs`) mounted at system
-/// locations (`/dev/shm`, `/run`, `/tmp`, ...). A tmpfs the user mounted somewhere else
-/// (say `/mnt/scratch`) is kept. `overlay` is kept: it is the root filesystem of
-/// containers. On macOS the helper volumes below `/System/Volumes` are hidden except
-/// `Data`, which holds the user's files.
 pub fn is_pseudo(fs: &str, mount: &Path, os: Os) -> bool {
     let f = fs.to_ascii_lowercase();
     if f.starts_with("cgroup") || PSEUDO_FS.contains(&f.as_str()) {
@@ -89,14 +77,12 @@ pub fn is_pseudo(fs: &str, mount: &Path, os: Os) -> bool {
     under("/proc") || under("/sys") || (os == Os::Linux && under("/dev"))
 }
 
-/// Real volumes of this machine, sorted by mount point.
 pub fn list_volumes(ctx: &Ctx) -> Vec<Volume> {
     let disks = si::Disks::new_with_refreshed_list();
     let mut out: Vec<Volume> = Vec::new();
     for d in disks.list() {
         let mount: PathBuf = d.mount_point().to_path_buf();
         let fs = d.file_system().to_string_lossy().into_owned();
-        // Bind-mounted single files (Docker's /etc/hosts) and vanished mounts.
         if !mount.is_dir() || d.total_space() == 0 || is_pseudo(&fs, &mount, ctx.env.os) {
             continue;
         }

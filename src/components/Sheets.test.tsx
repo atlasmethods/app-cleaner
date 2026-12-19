@@ -1,3 +1,4 @@
+// Tests for BottomSheet and ConfirmSheet.
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -36,7 +37,7 @@ describe('BottomSheet', () => {
     expect(document.querySelector<HTMLElement>('[data-scroll-root]')!.style.overflowY).toBe('hidden');
     await user.tab();
     expect(document.activeElement).toHaveTextContent('second');
-    await user.tab(); // wraps around instead of reaching the page behind
+    await user.tab();
     expect(document.activeElement).toHaveTextContent('first');
     await user.tab({ shift: true });
     expect(document.activeElement).toHaveTextContent('second');

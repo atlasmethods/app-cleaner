@@ -1,4 +1,4 @@
-/** Every route of the app (mirrors src/nav.ts; app.spec.ts checks the tiles against the real UI). */
+// Every route of the app (mirrors src/nav.ts; app.spec.ts checks the tiles against the real UI).
 export const TABS = ['home', 'clean', 'tools', 'performance', 'settings'] as const;
 
 export const TOOL_TILES: { id: string; title: string }[] = [

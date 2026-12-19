@@ -1,3 +1,4 @@
+// Tests for the restore feature.
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -52,8 +53,6 @@ fn linux_with_tools() -> (tempfile::TempDir, Ctx, MockRunner) {
 fn points(v: &Value) -> Vec<Value> {
     v["points"].as_array().unwrap().clone()
 }
-
-// ---------------------------------------------------------------- listing
 
 #[test]
 fn linux_lists_timeshift_and_snapper_and_protects_the_newest() {
@@ -137,7 +136,6 @@ fn nothing_installed_is_an_explained_empty_state_but_backups_still_show() {
     assert_eq!(p[0]["restorable"], true);
     assert_eq!(p[0]["deletable"], true);
     assert_eq!(p[0]["backupKind"], "config");
-    // creating is refused with the same explanation
     let e = call(&c, "restore.create_point", json!({"description": "x"})).unwrap_err();
     assert_eq!(e.code, ErrorCode::Unsupported);
 }
@@ -155,7 +153,7 @@ fn windows_lists_points_single_object_and_array() {
         assert_eq!(v["canOpenSystemTool"], true);
         let p = points(&v);
         assert_eq!(p.len(), 3);
-        assert_eq!(p[0]["id"], "windows:3"); // newest first
+        assert_eq!(p[0]["id"], "windows:3");
         assert_eq!(p[0]["isNewest"], true);
         assert!(p
             .iter()
@@ -214,14 +212,13 @@ fn clearsweep_backups_of_every_kind_are_listed() {
     m1.created_at = "2024-05-01T00:00:00Z".into();
     write_manifest(&d1, &m1).unwrap();
     let (_i, d2) = new_backup_dir(&c, KIND_CONFIG).unwrap();
-    let mut m2 = Manifest::new(KIND_CONFIG, Os::Linux, vec![]); // other platform: not restorable here
+    let mut m2 = Manifest::new(KIND_CONFIG, Os::Linux, vec![]);
     m2.created_at = "2024-04-01T00:00:00Z".into();
     write_manifest(&d2, &m2).unwrap();
     let base = backup::backups_dir(&c);
     fs::write(base.join("uninstall-1700000000.reg"), b"REGEDIT4").unwrap();
     fs::create_dir_all(base.join("drivers-1700000001/x")).unwrap();
     fs::write(base.join("drivers-1700000001/x/a.inf"), b"inf").unwrap();
-    // an aborted attempt, a foreign folder and a symlink are hidden
     fs::create_dir_all(base.join("registry-1")).unwrap();
     fs::create_dir_all(base.join("random")).unwrap();
     let outside = c.env.home.join("outside");
@@ -251,11 +248,8 @@ fn clearsweep_backups_of_every_kind_are_listed() {
         p.iter().find(|x| x["backupKind"] == "drivers").unwrap()["sizeBytes"],
         3
     );
-    // newest first
     assert_eq!(p[0]["backupKind"], "registry");
 }
-
-// ---------------------------------------------------------------- ids
 
 #[test]
 fn point_ids_are_strictly_validated() {
@@ -298,8 +292,6 @@ fn point_ids_are_strictly_validated() {
     }
 }
 
-// ---------------------------------------------------------------- delete
-
 #[test]
 fn the_newest_point_can_never_be_deleted() {
     with_elevation(true, || {
@@ -317,7 +309,6 @@ fn the_newest_point_can_never_be_deleted() {
             "{:?}",
             calls(&m)
         );
-        // macOS
         let (_d, c, m) = ctx(Os::MacOs);
         m.on(
             "tmutil",
@@ -397,7 +388,6 @@ fn unknown_or_malformed_points_are_not_deleted() {
             assert!(call(&c, "restore.delete_point", json!({"id": bad})).is_err());
         }
         assert!(!calls(&m).iter().any(|l| l.contains("delete")));
-        // an empty listing (tool failed) never deletes anything
         let (_d, c, m) = ctx(Os::Linux);
         m.on("timeshift", &["--list"], CmdOutput::failed(1, "oops"));
         let e = call(
@@ -443,7 +433,6 @@ fn windows_delete_old_keeps_the_newest() {
         assert!(script.contains("/for=C: /oldest /quiet"));
         assert!(!script.contains("/all"));
 
-        // a failure part-way is reported
         let (_d, c, m) = ctx(Os::Windows);
         m.on(
             "powershell",
@@ -455,7 +444,6 @@ fn windows_delete_old_keeps_the_newest() {
         assert_eq!(r["ok"], false);
         assert_eq!(r["deleted"], 1);
 
-        // a single point: nothing to do, nothing run
         let (_d, c, m) = ctx(Os::Windows);
         m.on("powershell", &["-NoProfile", "-NonInteractive", "-Command", WIN_LIST_SCRIPT], CmdOutput::ok(r#"{"SequenceNumber":1,"Description":"x","CreationTime":"20240101100000.000000-000","RestorePointType":0}"#));
         let r = call(&c, "restore.delete_old", json!({})).unwrap();
@@ -504,8 +492,6 @@ fn deleting_a_clearsweep_backup_uses_the_safe_deleter_and_keeps_other_data() {
         ErrorCode::NotFound
     );
 }
-
-// ---------------------------------------------------------------- create
 
 #[test]
 fn create_uses_each_tools_command() {
@@ -626,8 +612,6 @@ fn descriptions_are_validated() {
     assert!(m.calls().is_empty());
 }
 
-// ---------------------------------------------------------------- restore
-
 #[test]
 fn operating_system_points_are_not_rolled_back_by_clearsweep() {
     let (_d, c, m) = linux_with_tools();
@@ -718,7 +702,6 @@ fn uninstall_entry_backups_import_with_the_right_rights() {
         .unwrap();
         assert_eq!(b["ok"], true);
         assert!(calls(&m)[1].starts_with("reg import "));
-        // not on Linux
         let (_d, c, _m) = ctx(Os::Linux);
         let base = backup::backups_dir(&c);
         fs::create_dir_all(&base).unwrap();
@@ -769,8 +752,6 @@ fn driver_backups_reinstall_with_pnputil() {
     });
 }
 
-// ---------------------------------------------------------------- system tool
-
 #[test]
 fn open_system_tool_per_platform() {
     let (_d, c, m) = ctx(Os::Windows);
@@ -801,7 +782,6 @@ fn open_system_tool_per_platform() {
         true
     );
 
-    // snapper only: there is no GUI
     let (_d, c, m) = ctx(Os::Linux);
     m.with_program("snapper");
     assert_eq!(
@@ -837,8 +817,6 @@ fn helper_functions() {
     assert!(!reg_file_needs_admin("[HKEY_CURRENT_USER\\x]"));
     assert!(windows_create_script("a").contains("Checkpoint-Computer"));
 }
-
-// ---------------------------------------------------------------- startup + add-on backups
 
 const SLACK_DESKTOP: &str =
     "[Desktop Entry]\nType=Application\nName=Slack\nExec=/usr/bin/slack --startup\n";
@@ -886,7 +864,6 @@ fn removed_startup_items_are_listed_and_restored_through_the_restore_feature() {
     assert_eq!(out["message"], "Restored startup item Slack.");
     assert_eq!(fs::read_to_string(&f).unwrap(), SLACK_DESKTOP);
 
-    // A second restore leaves the existing file alone and says so.
     fs::write(
         &f,
         "[Desktop Entry]\nType=Application\nName=Slack\nExec=newer\n",
@@ -902,7 +879,6 @@ fn removed_startup_items_are_listed_and_restored_through_the_restore_feature() {
     assert!(out["message"].as_str().unwrap().contains("already exists"));
     assert!(fs::read_to_string(&f).unwrap().contains("Exec=newer"));
 
-    // And it can be deleted like any other backup.
     let del = call(
         &c,
         "restore.delete_point",
@@ -930,7 +906,6 @@ fn restore_of_a_startup_backup_revalidates_the_manifest_server_side() {
         .join(&bid)
         .join("manifest.json");
     let mut m: Value = serde_json::from_str(&fs::read_to_string(&mpath).unwrap()).unwrap();
-    // A forged target outside the startup folders is refused, exactly as startup refuses it.
     m["items"][0]["original"] = json!(c.env.home.join(".bashrc").to_string_lossy());
     fs::write(&mpath, m.to_string()).unwrap();
     let e = call(
@@ -942,7 +917,6 @@ fn restore_of_a_startup_backup_revalidates_the_manifest_server_side() {
     assert_eq!(e.code, ErrorCode::PermissionDenied);
     assert!(!c.env.home.join(".bashrc").exists());
     assert!(!f.exists());
-    // A damaged manifest fails cleanly.
     fs::write(&mpath, "{ not json").unwrap();
     let e = call(
         &c,
@@ -951,7 +925,6 @@ fn restore_of_a_startup_backup_revalidates_the_manifest_server_side() {
     )
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::Io);
-    // Names that only look like backups are not backups.
     for bad in [
         "clearsweep:startup-1/../x",
         "clearsweep:startup-",
@@ -961,7 +934,6 @@ fn restore_of_a_startup_backup_revalidates_the_manifest_server_side() {
         let e = call(&c, "restore.restore", json!({"id": bad})).unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidParams, "{bad}");
     }
-    // Missing backup.
     let e = call(
         &c,
         "restore.restore",
@@ -996,7 +968,6 @@ fn startup_backups_that_cannot_be_applied_here_are_not_offered_as_restorable() {
         .find(|p| p["id"] == format!("clearsweep:{bid}"))
         .unwrap();
     assert_eq!(pt["restorable"], false);
-    // A backup folder without a manifest (an aborted attempt) is not listed at all.
     fs::remove_file(&mpath).unwrap();
     let v = call(&c, "restore.list_points", json!({})).unwrap();
     assert!(points(&v)

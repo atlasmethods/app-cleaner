@@ -1,3 +1,4 @@
+// Tests for DriverUpdaterPage.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -148,7 +149,6 @@ describe('DriverUpdaterPage', () => {
     expect(screen.queryByTestId('error-banner')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByTestId('btn-update-selected')).toBeNull();
-    // scanning again after installing the tool clears the notice
     api.current.handlers['driver_updater.scan'] = () => drivers;
     await userEvent.setup().click(screen.getByTestId('btn-scan'));
     await screen.findByTestId('drivers-list');

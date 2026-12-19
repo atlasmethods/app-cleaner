@@ -1,3 +1,4 @@
+// Tests for HomePage.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -52,7 +53,6 @@ describe('Home: never scanned', () => {
     expect(screen.getByTestId('btn-scan')).not.toHaveTextContent('Rescan');
     expect(screen.queryByTestId('health-categories')).toBeNull();
     expect(screen.queryByTestId('btn-fix-all')).toBeNull();
-    // asking for the last result must never start a scan
     expect(api.current.paramsOf('health.analyze')).toHaveLength(0);
   });
 
@@ -75,7 +75,6 @@ describe('Home: the previous scan', () => {
     expect(screen.getByTestId('health-stale')).toBeInTheDocument();
     expect(screen.getByTestId('btn-scan')).toHaveTextContent('Rescan');
     expect(screen.getByTestId('cat-space-summary')).toHaveTextContent('1.2 GB of junk in 214 files.');
-    // a stale report cannot be fixed, and its sheets are read-only
     expect(screen.queryByTestId('btn-fix-all')).toBeNull();
     const user = userEvent.setup();
     await user.click(screen.getByTestId('cat-security'));
@@ -170,7 +169,6 @@ describe('Home: results', () => {
     await scanned(user, report100);
     expect(screen.getByRole('img', { name: 'Health score 100 of 100' })).toBeInTheDocument();
     expect(screen.getByTestId('health-status')).toHaveTextContent('Excellent - nothing needs attention');
-    // nothing to fix: no Fix all button at all
     expect(screen.queryByTestId('btn-fix-all')).toBeNull();
   });
 });
@@ -223,7 +221,6 @@ describe('Home: selection', () => {
     expect(screen.getByTestId('sel-update-apt:firefox')).toBeChecked();
     await user.click(screen.getByTestId('health-sheet-done'));
 
-    // untick everything
     await user.click(screen.getByTestId('cat-security'));
     await user.click(await screen.findByTestId('updates-none'));
     await user.click(screen.getByTestId('health-sheet-done'));
@@ -270,7 +267,6 @@ describe('Home: confirm and fix', () => {
     renderPage();
     const user = userEvent.setup();
     await scanned(user);
-    // the user also wants the vim update and does not want Steam disabled
     await user.click(screen.getByTestId('cat-security'));
     await user.click(await screen.findByTestId('sel-update-apt:vim'));
     await user.click(screen.getByTestId('health-sheet-done'));
@@ -300,7 +296,6 @@ describe('Home: confirm and fix', () => {
     expect(screen.getByTestId('done-privacy')).toHaveTextContent('Removed 12 browser entries');
     expect(screen.getByTestId('done-space')).toHaveTextContent('Deleted 1.2 GB (214 files)');
     expect(screen.getByRole('img', { name: 'Health score 100 of 100' })).toBeInTheDocument();
-    // the categories now show the fresh state; nothing left to fix
     expect(screen.getByTestId('cat-space-status')).toHaveTextContent('Good');
     expect(screen.queryByTestId('btn-fix-all')).toBeNull();
     expect(screen.queryByTestId('health-blocked')).toBeNull();
@@ -324,7 +319,7 @@ describe('Home: confirm and fix', () => {
     let lastCalls = 0;
     api.current.handlers['health.last'] = () => {
       lastCalls += 1;
-      return null; // the server forgot the stale result
+      return null;
     };
     api.current.handlers['health.fix'] = (_p, o) => {
       (o as Opts).onProgress?.({ stage: 'health', fraction: 0.4, message: 'Deleting junk files' });
@@ -342,7 +337,6 @@ describe('Home: confirm and fix', () => {
     expect(screen.queryByTestId('btn-fix-all')).toBeNull();
     await user.click(screen.getByTestId('btn-cancel'));
     expect(await screen.findByTestId('health-notice')).toHaveTextContent('did not finish');
-    // the old report described a machine that has changed: it is gone until the next scan
     await waitFor(() => expect(screen.getByTestId('health-status')).toHaveTextContent('Not scanned yet'));
     expect(screen.queryByTestId('btn-fix-all')).toBeNull();
     expect(lastCalls).toBeGreaterThanOrEqual(2);
@@ -405,7 +399,6 @@ describe('Home: running browsers', () => {
     await user.click(screen.getByTestId('btn-fix-all'));
     await user.click(await screen.findByTestId('confirm-sheet-confirm'));
 
-    // policy "ask": the app asks at once
     const sheet = await screen.findByTestId('confirm-sheet');
     expect(sheet).toHaveTextContent('Google Chrome is running');
     expect(screen.getByTestId('health-blocked')).toHaveTextContent('Google Chrome is running');
@@ -417,9 +410,7 @@ describe('Home: running browsers', () => {
     await waitFor(() => expect(screen.queryByTestId('health-blocked')).toBeNull());
     expect(screen.getByTestId('health-result-title')).toHaveTextContent('All done');
     expect(screen.getByTestId('done-privacy')).toHaveTextContent('Removed 9 browser entries');
-    // 1000 B + 5000 B, 3 + 4 files
     expect(screen.getByTestId('done-space')).toHaveTextContent('Deleted 5.9 KB (7 files)');
-    // the part that had already been done is still listed, and was not repeated
     expect(screen.getByTestId('done-startup')).toHaveTextContent('Switched off 1 of 1 startup item');
     expect(screen.getByTestId('health-result-score')).toHaveTextContent('Score 72 → 100');
   });

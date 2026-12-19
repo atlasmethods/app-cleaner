@@ -1,3 +1,4 @@
+// Tests for the optimizer helpers.
 import { describe, expect, it } from 'vitest';
 import type { OptimizerApp } from '../api/optimizer';
 import { activeApps, appSubline, sleepable, sleepingApps, sleepReport, summarize, wakeReport } from './optimizer';

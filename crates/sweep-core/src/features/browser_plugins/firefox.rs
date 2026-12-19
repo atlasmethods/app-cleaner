@@ -1,6 +1,4 @@
-//! Firefox add-ons: `extensions.json` (the add-on database) and `addonStartup.json.lz4`
-//! (the startup cache, mozLz4). Disabling changes both, because Firefox trusts the startup
-//! cache at launch; both are written atomically after being backed up.
+// Firefox add-ons: `extensions.json` (the add-on database) and `addonStartup.json.lz4` (the startup cache, mozLz4).
 
 use serde_json::Value;
 use std::fs;
@@ -37,7 +35,6 @@ fn map_type(t: &str) -> Option<&'static str> {
     }
 }
 
-/// Add-ons that ship with Firefox itself are not listed.
 fn is_builtin_location(loc: &str) -> bool {
     loc.starts_with("app-builtin") || loc == "app-system-defaults"
 }
@@ -129,7 +126,6 @@ pub fn list_profile(
     out
 }
 
-/// `extensions.json` with the add-on's state changed. Every other key is kept.
 pub fn edit_extensions_json(db: &mut Value, id: &str, f: impl FnOnce(&mut Value)) -> Result<()> {
     let addon = db
         .get_mut("addons")
@@ -156,8 +152,6 @@ pub fn set_inactive(addon: &mut Value) {
     }
 }
 
-/// Set `enabled` for `id` in every location of a decoded `addonStartup.json`.
-/// Returns whether the add-on was found.
 pub fn set_startup_enabled(startup: &mut Value, id: &str, enabled: bool) -> bool {
     let mut found = false;
     if let Some(locs) = startup.as_object_mut() {
@@ -176,7 +170,6 @@ pub fn set_startup_enabled(startup: &mut Value, id: &str, enabled: bool) -> bool
     found
 }
 
-/// The new file contents for both files, computed before anything is written.
 pub struct Edited {
     pub json: Vec<u8>,
     pub startup: Option<Vec<u8>>,
@@ -210,10 +203,6 @@ pub fn compute_edit(
     Ok(Edited { json, startup })
 }
 
-/// The new contents of both files for putting add-on `id` back: its record in the backed-up
-/// `extensions.json` replaces (or is added to) the current one, and its `addonStartup.json`
-/// entries are merged into the current startup cache. Nothing else changes. Computed before
-/// anything is written, so a damaged file aborts cleanly.
 pub fn compute_restore(
     profile: &Path,
     id: &str,
@@ -269,8 +258,6 @@ pub fn compute_restore(
     Ok(Edited { json, startup })
 }
 
-/// Copy `id`'s entry of every location of `saved` into `cur`. Returns whether anything was
-/// copied.
 fn merge_startup(cur: &mut Value, saved: &Value, id: &str) -> bool {
     let (Some(saved_locs), Some(cur_locs)) = (saved.as_object(), cur.as_object_mut()) else {
         return false;
@@ -285,7 +272,6 @@ fn merge_startup(cur: &mut Value, saved: &Value, id: &str) -> bool {
             continue;
         };
         let target = cur_locs.entry(loc.clone()).or_insert_with(|| {
-            // A location the current cache lacks: keep its other keys (such as `path`).
             let mut m = sv.as_object().cloned().unwrap_or_default();
             m.insert("addons".into(), Value::Object(Default::default()));
             Value::Object(m)
@@ -305,8 +291,6 @@ fn merge_startup(cur: &mut Value, saved: &Value, id: &str) -> bool {
     changed
 }
 
-/// Write the edit: `extensions.json` first, then the startup cache; if the second write
-/// fails the first is rolled back from `original_json`.
 pub fn write_edit(profile: &Path, edit: &Edited, original_json: &[u8]) -> Result<()> {
     atomic_write(&extensions_json(profile), &edit.json)
         .map_err(|e| ApiError::io(format!("could not write extensions.json: {e}")))?;
@@ -321,8 +305,6 @@ pub fn write_edit(profile: &Path, edit: &Edited, original_json: &[u8]) -> Result
     Ok(())
 }
 
-/// The file or folder holding a profile add-on: `<profile>/extensions/<id>.xpi` or
-/// `<profile>/extensions/<id>/`.
 pub fn addon_payload(profile: &Path, id: &str) -> Option<PathBuf> {
     if !valid_ext_id(id) {
         return None;

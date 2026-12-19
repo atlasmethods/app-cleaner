@@ -1,4 +1,4 @@
-//! Wire types of the cleaner API (camelCase JSON).
+// Wire types of the cleaner API (camelCase JSON).
 
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -64,7 +64,6 @@ pub struct AnalyzeItem {
     pub app_running: bool,
     pub errors: Vec<PathErr>,
     pub actions: Vec<String>,
-    /// Temp folders / files left alone because a program still uses them (not an error).
     #[serde(default)]
     pub in_use_skipped: u64,
 }
@@ -79,7 +78,6 @@ pub struct AnalyzeReport {
     pub duration_ms: u64,
 }
 
-/// Why a rule was not cleaned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Skipped {
@@ -98,13 +96,9 @@ pub struct RuleClean {
     pub failed: Vec<PathErr>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skipped: Option<Skipped>,
-    /// Programs/actions that ran (clipboard cleared, DNS flushed, ...).
     pub actions: Vec<String>,
-    /// For `skipped == app_running`: names of the apps that must be closed.
     pub running_apps: Vec<String>,
-    /// Apps that were asked to close (and did) before cleaning.
     pub closed_apps: Vec<String>,
-    /// Temp folders / files left alone because a program still uses them (not an error).
     #[serde(default)]
     pub in_use_skipped: u64,
 }
@@ -117,9 +111,7 @@ pub struct CleanReport {
     pub total_bytes: u64,
     pub total_rows: u64,
     pub duration_ms: u64,
-    /// The run was cancelled part-way; results cover what completed.
     pub cancelled: bool,
-    /// Id of the history entry written for this run, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_id: Option<String>,
 }
@@ -131,7 +123,6 @@ pub enum Source {
     Auto,
     Smart,
     Scheduled,
-    /// The Health Check's one-click fix.
     Health,
 }
 
@@ -139,7 +130,6 @@ pub enum Source {
 #[serde(rename_all = "camelCase")]
 pub struct HistoryEntry {
     pub id: String,
-    /// RFC 3339, UTC.
     pub at: String,
     pub total_bytes: u64,
     pub total_files: u64,
@@ -149,11 +139,9 @@ pub struct HistoryEntry {
     pub source: Source,
 }
 
-/// How to treat rules whose application is running.
 #[derive(Debug, Clone)]
 pub struct CleanOptions {
     pub close_apps: CloseBrowsers,
-    /// How long to wait for a closed app to exit before skipping its rules.
     pub close_timeout: Duration,
 }
 
@@ -164,7 +152,6 @@ impl CleanOptions {
             close_timeout: Duration::from_secs(10),
         }
     }
-    /// The saved policy; with `unattended`, "ask" cannot be answered so it means "skip".
     pub fn from_settings(s: &Settings, unattended: bool) -> Self {
         let mut c = s.close_browsers;
         if unattended && c == CloseBrowsers::Ask {

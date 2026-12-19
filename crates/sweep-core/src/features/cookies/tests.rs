@@ -1,3 +1,4 @@
+// Tests for the cookies feature.
 use super::*;
 use crate::api::dispatch;
 use crate::procs::FakeProcesses;
@@ -85,7 +86,6 @@ fn list_aggregates_across_browsers_and_profiles() {
             .unwrap_or_else(|| panic!("{d}"))
     };
 
-    // ".google.com" and "google.com" normalize to the same domain: 2 profiles x 2 + edge x 2
     let g = get("google.com");
     assert_eq!(g.count, 3 * 2);
     assert_eq!(g.browsers, vec!["Google Chrome", "Microsoft Edge"]);
@@ -98,12 +98,10 @@ fn list_aggregates_across_browsers_and_profiles() {
     assert_eq!(get("tracker.example").count, 6);
     assert_eq!(get("mozilla.org").browsers, vec!["Mozilla Firefox"]);
     assert!(!get("mozilla.org").kept);
-    // sorted, no leading dots, no empty domains
     assert!(list.windows(2).all(|w| w[0].domain < w[1].domain));
     assert!(list
         .iter()
         .all(|d| !d.domain.starts_with('.') && !d.domain.is_empty()));
-    // camelCase wire shape
     let raw = call(&b, "cookies.list", Value::Null).unwrap();
     assert!(raw[0].get("browsers").is_some() && raw[0].get("kept").is_some());
 }
@@ -151,7 +149,6 @@ fn keep_list_roundtrip_normalizes_dedupes_and_validates() {
     )
     .is_err());
     assert!(call(&b, "cookies.set_keep_list", json!({})).is_err());
-    // failed call left the list alone
     assert_eq!(settings::load(&b.ctx).cookie_keep.len(), 3);
     assert_eq!(
         call(&b, "cookies.set_keep_list", json!({"domains": []})).unwrap()["domains"],
@@ -162,8 +159,8 @@ fn keep_list_roundtrip_normalizes_dedupes_and_validates() {
 #[test]
 fn intelligent_scan_adds_known_sites_found_in_cookie_databases() {
     let b = bed();
-    b.fx.populate_chromium(Chromium::Chrome, "Default"); // google.com, github.com, notgoogle.com, tracker
-    b.fx.populate_firefox("abcd.default-release"); // mozilla.org (not a known site)
+    b.fx.populate_chromium(Chromium::Chrome, "Default");
+    b.fx.populate_firefox("abcd.default-release");
     call(
         &b,
         "cookies.set_keep_list",
@@ -196,7 +193,6 @@ fn intelligent_scan_adds_known_sites_found_in_cookie_databases() {
             .map(|x| x.as_str().unwrap().to_string())
             .collect::<Vec<_>>()
     );
-    // idempotent
     let again = call(&b, "cookies.intelligent_scan", Value::Null).unwrap();
     assert_eq!(again["added"], json!([]));
     assert_eq!(again["domains"], v["domains"]);
@@ -251,7 +247,6 @@ fn delete_removes_domain_and_subdomains_in_every_browser() {
         json!({"domains": ["Google.com", ".mozilla.org"]}),
     )
     .unwrap();
-    // chrome: .google.com, accounts.google.com, google.com = 3; brave 3; firefox 2
     assert_eq!(v["deleted"], 3 + 3 + 2);
     let by: std::collections::HashMap<String, u64> = v["browsers"]
         .as_array()
@@ -332,7 +327,6 @@ fn delete_respects_running_browsers_and_locked_databases() {
     );
     assert_eq!(v["deleted"], 3);
 
-    // a locked database is reported, not forced
     let b = bed();
     let c = b.fx.populate_chromium(Chromium::Chrome, "Default");
     let db = c.data.join("Network/Cookies");

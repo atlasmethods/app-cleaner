@@ -1,19 +1,4 @@
-//! "Is this file still in use?" knowledge behind a trait, so the temp-file cleaner never
-//! removes something a running program depends on, and so tests can fake the evidence.
-//!
-//! Two kinds of evidence are used:
-//!
-//! * **Activity timestamps.** A file is only idle when its modification time, access time and
-//!   status-change time (Unix `ctime`; creation time on Windows) are ALL older than the
-//!   threshold, the same rule `systemd-tmpfiles` applies. Directories ignore the access time:
-//!   merely listing a directory (which every scan does) updates it.
-//! * **Open files (Linux only).** The `(device, inode)` pairs of every file that any process
-//!   currently has open, mapped into memory, as its working directory or as its executable,
-//!   read from `/proc`. Windows refuses to delete open files on its own, and macOS has no
-//!   `/proc`, so this guard is a no-op there.
-//!
-//! The `/proc` location is resolved through [`Env::sys_path`], so a test can place a fake
-//! `/proc` under the fixture root.
+// "Is this file still in use?" knowledge behind a trait, so the temp-file cleaner never removes something a running program depends on
 
 use std::collections::HashSet;
 use std::fs::Metadata;
@@ -21,7 +6,6 @@ use std::time::{Duration, SystemTime};
 
 use crate::ctx::Env;
 
-/// `(device, inode)` pairs of files in use.
 #[derive(Debug, Default, Clone)]
 pub struct OpenFiles {
     ids: HashSet<(u64, u64)>,
@@ -40,7 +24,6 @@ impl OpenFiles {
         self.ids.is_empty()
     }
 
-    /// Is the file (or directory) described by `meta` in use by some process?
     pub fn contains(&self, meta: &Metadata) -> bool {
         !self.ids.is_empty() && file_id(meta).is_some_and(|id| self.ids.contains(&id))
     }
@@ -57,21 +40,14 @@ fn file_id(_meta: &Metadata) -> Option<(u64, u64)> {
     None
 }
 
-/// Source of in-use evidence for the cleaner.
 pub trait FileUse: Send + Sync {
-    /// Files currently open by any process (empty where unsupported or unreadable).
     fn open_files(&self, env: &Env) -> OpenFiles;
 
-    /// The newest of the timestamps that show the entry is alive. `None` when even the
-    /// modification time cannot be read (treated as "in use").
     fn last_activity(&self, meta: &Metadata, is_dir: bool) -> Option<SystemTime>;
 }
 
-/// The real thing.
 #[derive(Debug, Clone, Copy)]
 pub struct SystemFileUse {
-    /// Ignore the status-change time. Only the test fixtures need this: they can set mtime and
-    /// atime but not ctime, which is always "now" for a file created a moment ago.
     pub ignore_ctime: bool,
 }
 
@@ -83,8 +59,6 @@ impl Default for SystemFileUse {
     }
 }
 
-/// Unit tests of this crate and (with the `testutil` feature) sandboxed end-to-end runs that
-/// set `CLEARSWEEP_TEST_IGNORE_CTIME` ignore the status-change time. A release build never does.
 fn default_ignore_ctime() -> bool {
     if cfg!(test) {
         return true;
@@ -116,7 +90,6 @@ impl FileUse for SystemFileUse {
     }
 }
 
-/// Newest of mtime, atime (files only) and ctime (Unix) / creation time (Windows).
 pub fn last_activity(meta: &Metadata, is_dir: bool, use_ctime: bool) -> Option<SystemTime> {
     let mut newest = meta.modified().ok()?;
     if !is_dir {
@@ -149,8 +122,6 @@ fn change_time(meta: &Metadata) -> Option<SystemTime> {
     meta.created().ok()
 }
 
-/// Has the entry been quiet for at least `age` at `now`? A future-dated or unreadable
-/// timestamp counts as active.
 pub fn is_idle(activity: Option<SystemTime>, age: Duration, now: SystemTime) -> bool {
     match activity.and_then(|t| now.duration_since(t).ok()) {
         Some(d) => d >= age,
@@ -166,7 +137,6 @@ mod linux {
     use std::path::Path;
 
     fn add(ids: &mut HashSet<(u64, u64)>, path: &Path) {
-        // `metadata` follows the /proc magic symlink to the real (even deleted) file.
         if let Ok(m) = fs::metadata(path) {
             if m.is_file() || m.is_dir() {
                 ids.insert((m.dev(), m.ino()));
@@ -174,7 +144,6 @@ mod linux {
         }
     }
 
-    /// Path column of a `/proc/PID/maps` line: `addr perms offset dev inode   path`.
     fn maps_path(line: &str) -> Option<&str> {
         let mut rest = line;
         for _ in 0..5 {
@@ -201,7 +170,6 @@ mod linux {
                 continue;
             }
             let dir = entry.path();
-            // Permission errors (other users' processes) are ignored throughout.
             if let Ok(fds) = fs::read_dir(dir.join("fd")) {
                 for fd in fds.flatten() {
                     add(&mut ids, &fd.path());

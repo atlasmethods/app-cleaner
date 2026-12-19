@@ -1,3 +1,4 @@
+// Leftovers card for the uninstall page.
 import { Trash2 } from 'lucide-react';
 import type { Leftover } from '../../api/uninstall';
 import { Card } from '../../components/Card';
@@ -14,7 +15,6 @@ interface Props {
   onDismiss: () => void;
 }
 
-/** Leftover folders found after an uninstall; nothing is removed until the user confirms. */
 export function LeftoversCard({ appName, items, selected, busy, onToggle, onRemove, onDismiss }: Props) {
   const total = items.filter((i) => selected.has(i.path)).reduce((s, i) => s + i.sizeBytes, 0);
   return (

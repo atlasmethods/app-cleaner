@@ -1,3 +1,4 @@
+// Drive wiper page.
 import { Eraser, HardDrive, Loader2, ShieldAlert, Usb } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {

@@ -1,3 +1,4 @@
+// Findings sheet for the home page.
 import type { ReactNode } from 'react';
 import type { HealthCategory, HealthReport } from '../../api/health';
 import { BottomSheet } from '../../components/BottomSheet';
@@ -17,13 +18,11 @@ import {
 import { versionChange } from '../../lib/updates';
 
 interface Props {
-  /** The category to show; `null` closes the sheet. */
   category: HealthCategory | null;
   report: HealthReport;
   selection: Selection;
   onChange: (next: Selection) => void;
   onClose: () => void;
-  /** The report is from a previous scan: nothing can be selected until the next scan. */
   readOnly: boolean;
 }
 
@@ -234,7 +233,6 @@ function Body({ category, report, selection, onChange, readOnly }: Omit<Props, '
   }
 }
 
-/** Findings of one category, with the checkboxes that decide what "Fix all" does. */
 export function FindingsSheet({ category, report, selection, onChange, onClose, readOnly }: Props) {
   return (
     <BottomSheet

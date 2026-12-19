@@ -1,3 +1,4 @@
+// Integration tests for the command line tool (JSON calls, errors, sandbox).
 use std::process::Command;
 
 fn bin() -> Command {
@@ -34,8 +35,6 @@ fn call_bad_params_json_exits_1() {
 use std::path::Path;
 use sweep_core::testutil::{query_i64, Chromium, Fixture};
 
-/// A command whose every path (HOME, XDG_*, temp, system root, data dir) is inside `base`
-/// and that sees a fixed list of running processes.
 fn sandboxed(base: &Path, fake_procs: &str) -> Command {
     let home = base.join("home");
     let mut c = bin();
@@ -158,7 +157,6 @@ fn clean_auto_uses_saved_selection_and_treats_ask_as_skip() {
         r#"{"selectedRules":["chrome.cache","chrome.session"],"closeBrowsers":"ask"}"#,
     )
     .unwrap();
-    // Chrome is "running": with ask == skip nothing may be touched, exit code is still 0.
     let out = sandboxed(d.path(), "chrome")
         .args(["clean", "--auto"])
         .output()
@@ -171,7 +169,6 @@ fn clean_auto_uses_saved_selection_and_treats_ask_as_skip() {
     );
     assert!(p.cache.join("Cache/Cache_Data/data_0").exists());
     assert!(p.data.join("Current Session").exists());
-    // Not running: the saved selection (cache + session, nothing else) is cleaned.
     let out = sandboxed(d.path(), "")
         .args(["clean", "--auto"])
         .output()
@@ -230,7 +227,6 @@ fn dev_fixture_builds_a_machine_and_refuses_other_directories() {
         !dir.join("data/settings.json").exists(),
         "data dir is reset"
     );
-    // idempotent
     assert!(bin()
         .arg("dev-fixture")
         .arg(&dir)
@@ -238,7 +234,6 @@ fn dev_fixture_builds_a_machine_and_refuses_other_directories() {
         .unwrap()
         .status
         .success());
-    // guard
     let other = base.path().join("precious");
     std::fs::create_dir_all(other.join("home")).unwrap();
     let out = bin().arg("dev-fixture").arg(&other).output().unwrap();

@@ -1,3 +1,4 @@
+// Compact (< 900px, or forced in Settings): app bar, scrolling content, bottom tab bar.
 import { useEffect, useRef } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useWideLayout } from '../lib/layout';
@@ -6,12 +7,6 @@ import { AppBar } from './AppBar';
 import { NavRail } from './NavRail';
 import { TabBar } from './TabBar';
 
-/**
- * Compact (< 900px, or forced in Settings): app bar, scrolling content, bottom tab bar.
- * Wide (>= 900px): navigation rail on the left, app bar + a content column of at most 720px.
- * The tab bar is a flex child, not `fixed`, so `sticky bottom-0` action bars in pages sit above
- * it and nothing shifts when the content scrolls or the mobile toolbar collapses.
- */
 export function Layout() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -24,7 +19,6 @@ export function Layout() {
     document.title = `${title} - ClearSweep`;
   }, [title]);
 
-  // After a navigation, keyboard focus restarts at the top of the new page.
   useEffect(() => {
     if (first.current) {
       first.current = false;

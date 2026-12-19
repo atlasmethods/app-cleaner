@@ -1,7 +1,6 @@
+// Assumes `pnpm build` and `cargo build -p sweep-cli` have already run (see scripts/check.sh).
 import { defineConfig } from '@playwright/test';
 
-// Assumes `pnpm build` and `cargo build -p sweep-cli` have already run (see scripts/check.sh).
-// Chromium comes from PLAYWRIGHT_BROWSERS_PATH (pre-installed); never run `playwright install` here.
 export default defineConfig({
   testDir: './tests/e2e',
   globalSetup: './tests/e2e/global-setup.ts',

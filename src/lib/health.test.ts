@@ -1,3 +1,4 @@
+// Tests for the health fix helpers.
 import { describe, expect, it } from 'vitest';
 import type { FixReport, HealthReport } from '../api/health';
 import { fixReport, report100, report72, securityCat, speedCat, spaceCat, privacyCat } from '../test/healthFixtures';
@@ -83,7 +84,6 @@ describe('toFixParams', () => {
       updates: new Set<string>(),
     };
     expect(isEmptyFix(toFixParams(report72, none))).toBe(true);
-    // privacy ticked, but the (fresh) report says there is nothing to do for it
     expect(toFixParams(report100, { ...none, privacy: true, space: true })).toEqual({});
   });
 
@@ -215,7 +215,6 @@ describe('fix results', () => {
       ],
     };
     expect(blockedBrowsers(blocked)).toEqual(['Google Chrome', 'Mozilla Firefox']);
-    // the startup part is NOT repeated
     expect(retryParams(blocked)).toEqual({ closeApps: 'always', privacy: true, space: true });
     const onlySpace: FixReport = { ...blocked, parts: [{ ...blocked.parts[0]!, blockedApps: [] }, blocked.parts[1]!] };
     expect(retryParams(onlySpace)).toEqual({ closeApps: 'always', space: true });

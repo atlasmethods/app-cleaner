@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::secure_delete` (serde camelCase). */
+// Mirrors `sweep_core::features::secure_delete` (serde camelCase).
 export const SECURE_DELETE_METHODS = ['secure_delete.delete'] as const;
 
 export type SecureDeleteMethod = (typeof SECURE_DELETE_METHODS)[number];

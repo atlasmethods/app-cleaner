@@ -1,6 +1,6 @@
+// Chip label per kind, in display order.
 import type { StartupImpact, StartupItem, StartupKind } from '../api/startup';
 
-/** Chip label per kind, in display order. */
 export const KIND_ORDER: StartupKind[] = [
   'autostart',
   'login_item',
@@ -36,12 +36,10 @@ export interface Filter {
   showSystem: boolean;
 }
 
-/** Items the user may see with the current "Show system items" setting. */
 function shownBySystemSetting(items: StartupItem[], showSystem: boolean): StartupItem[] {
   return showSystem ? items : items.filter((i) => !i.critical);
 }
 
-/** Kinds that have at least one visible item, with counts, in a fixed order. */
 export function kindsPresent(items: StartupItem[], showSystem: boolean): { kind: StartupKind; label: string; count: number }[] {
   const pool = shownBySystemSetting(items, showSystem);
   return KIND_ORDER.map((kind) => ({
@@ -68,7 +66,6 @@ export function visibleItems(items: StartupItem[], f: Filter): StartupItem[] {
     );
 }
 
-/** Text of the delete confirmation: says what happens and that a backup is kept. */
 export function deleteMessage(item: StartupItem): string {
   const what: Record<StartupKind, string> = {
     autostart: 'The startup entry is removed. The program itself is not uninstalled.',
@@ -83,7 +80,6 @@ export function deleteMessage(item: StartupItem): string {
   return `${what[item.kind]} A backup is saved first, so you can restore it from System Restore.`;
 }
 
-/** Sub-line under the name: publisher, else the command. */
 export function subline(item: StartupItem): string {
   const parts = [item.publisher, item.scope === 'system' ? 'All users' : null].filter(Boolean);
   return parts.length > 0 ? parts.join(' - ') : item.command;

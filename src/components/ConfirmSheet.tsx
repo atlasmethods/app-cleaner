@@ -1,3 +1,4 @@
+// Confirm sheet component.
 import { useId, useRef, useState } from 'react';
 import { useModal } from './useModal';
 
@@ -7,20 +8,13 @@ interface Props {
   message?: string;
   confirmLabel?: string;
   cancelLabel?: string;
-  /** Style the confirm button as destructive. */
   danger?: boolean;
-  /** Strong confirmation: the confirm button stays disabled until this exact text is typed. */
   requireText?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-/**
- * Bottom-sheet confirmation dialog. Focus starts on Cancel (the safe choice), stays inside
- * the sheet, and Escape cancels. A long message scrolls inside the sheet.
- */
 export function ConfirmSheet(props: Props) {
-  // The body only exists while open, so typed text and focus start fresh every time.
   return props.open ? <OpenSheet {...props} /> : null;
 }
 

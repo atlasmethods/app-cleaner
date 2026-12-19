@@ -1,3 +1,4 @@
+// Duplicate finder page.
 import { Copy, Download, Loader2, Search, Settings2, Trash2, Wand2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type {

@@ -1,3 +1,4 @@
+// Registry page.
 import { Archive, RotateCcw, ScanSearch } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {

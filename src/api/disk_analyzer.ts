@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::disk_analyzer` (serde camelCase). */
+// Mirrors `sweep_core::features::disk_analyzer` (serde camelCase).
 export const DISK_ANALYZER_METHODS = [
   'disk_analyzer.list_drives',
   'disk_analyzer.scan',
@@ -65,7 +65,6 @@ export interface FileRow {
   path: string;
   name: string;
   bytes: number;
-  /** Unix seconds. */
   modified: number;
   category: FileCategory;
 }
@@ -87,7 +86,6 @@ export interface TreeChild {
 }
 
 export interface TreeNode {
-  /** `null` for the virtual top level of a multi-folder scan. */
   path: string | null;
   name: string;
   bytes: number;
@@ -95,7 +93,6 @@ export interface TreeNode {
   ownBytes: number;
   ownFiles: number;
   canGoUp: boolean;
-  /** Folder to go up to; `null` means the top level (call `tree` without a path). */
   parent: string | null;
   childCount: number;
   children: TreeChild[];

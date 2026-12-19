@@ -1,9 +1,6 @@
+// Shown instead of the app when the local server rejects every request (first API call or heartbeat returns 401): this tab was opened without the private link
 import { KeyRound } from 'lucide-react';
 
-/**
- * Shown instead of the app when the local server rejects every request (first API call or
- * heartbeat returns 401): this tab was opened without the private link, or from an old launch.
- */
 export default function AuthRequiredPage() {
   return (
     <main

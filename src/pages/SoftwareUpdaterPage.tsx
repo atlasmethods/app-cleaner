@@ -1,3 +1,4 @@
+// Software updater page.
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, EyeOff, Loader2, MoreVertical, RefreshCw, ShieldAlert, XCircle } from 'lucide-react';
 import type { UpdateEntry, UpdateReport } from '../api/software_updater';
@@ -28,7 +29,6 @@ export default function SoftwareUpdaterPage() {
   const update = useCall<UpdateReport, { ids: string[] }>('software_updater.update');
   const updateAll = useCall<UpdateReport>('software_updater.update_all');
   const [chosen, setChosen] = useState<Set<string>>(new Set());
-  // Ignore toggles applied since the last load (the server list is refreshed lazily).
   const [ignoreEdits, setIgnoreEdits] = useState<Map<string, boolean>>(new Map());
   const [menu, setMenu] = useState<UpdateEntry | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -83,7 +83,6 @@ export default function SoftwareUpdaterPage() {
   };
 
   const allChecked = selectableCount > 0 && ids.length === selectableCount;
-  // No supported package manager is a normal situation on some machines, not a failure.
   const unsupported = list.error?.code === 'Unsupported' ? list.error : null;
   const error = actionError ?? (unsupported ? null : list.error) ?? update.error ?? updateAll.error;
 

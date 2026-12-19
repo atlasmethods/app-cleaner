@@ -1,13 +1,4 @@
-//! Cleaner: rule-driven analysis and removal of temp files, caches, logs and browser data.
-//!
-//! Methods:
-//! - `cleaner.list_rules`: rules for this OS grouped by category and group.
-//! - `cleaner.analyze { ruleIds? }`: read-only scan; reports what a clean would remove.
-//! - `cleaner.clean { ruleIds?, closeApps? }`: re-scans on the server side (paths are
-//!   never accepted from the client) and deletes through `SafeDeleter`.
-//! - `cleaner.history { limit? }`: past runs.
-//!
-//! Rules live in `rules/*.toml` (documented in `rules/README.md`).
+// Cleaner: rule-driven analysis and removal of temp files, caches, logs and browser data.
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -43,7 +34,6 @@ pub use model::{
 use model::{CategoryInfo, GroupInfo, RuleInfo, RulesListing};
 use rules::{Category, FilesTarget, OsName, Rule, Target};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "cleaner.list_rules",
     "cleaner.analyze",
@@ -60,9 +50,6 @@ pub fn register(r: &mut Registry) {
 
 pub const CUSTOM_RULE_ID: &str = "custom.include";
 
-// ---------------------------------------------------------------- rule selection
-
-/// The synthetic rule built from the user's include entries.
 pub fn custom_rule(ctx: &Ctx, s: &Settings) -> Option<Rule> {
     let protected = crate::safety::Protected::new(&ctx.env);
     let targets: Vec<Target> = s
@@ -70,7 +57,6 @@ pub fn custom_rule(ctx: &Ctx, s: &Settings) -> Option<Rule> {
         .iter()
         .filter_map(|e| {
             let base = settings::resolve_user_path(&ctx.env, &e.path).ok()?;
-            // Defense in depth: settings validation already refuses these.
             protected.include_violation(&base).is_none().then_some(())?;
             Some(Target::Files(FilesTarget {
                 os: Vec::new(),
@@ -104,7 +90,6 @@ pub fn custom_rule(ctx: &Ctx, s: &Settings) -> Option<Rule> {
     })
 }
 
-/// All rules available on this OS, plus the custom include rule when configured.
 pub fn available_rules(ctx: &Ctx, s: &Settings) -> Vec<Rule> {
     let mut v: Vec<Rule> = rules::rules_for_os(ctx.env.os)
         .into_iter()
@@ -121,7 +106,6 @@ fn is_enabled(rule: &Rule, s: &Settings) -> bool {
     }
 }
 
-/// Explicit ids (validated) or, when `None`, the rules enabled in settings.
 pub fn select_rules(ctx: &Ctx, s: &Settings, ids: Option<Vec<String>>) -> Result<Vec<Rule>> {
     let all = available_rules(ctx, s);
     match ids {
@@ -142,8 +126,6 @@ pub fn select_rules(ctx: &Ctx, s: &Settings, ids: Option<Vec<String>>) -> Result
         }
     }
 }
-
-// ---------------------------------------------------------------- list_rules
 
 fn category_label(c: Category) -> &'static str {
     match c {
@@ -187,8 +169,6 @@ pub fn list_rules(ctx: &Ctx) -> RulesListing {
     RulesListing { categories }
 }
 
-// ---------------------------------------------------------------- analyze
-
 fn build_safety(ctx: &Ctx, s: &Settings) -> Result<Arc<Safety>> {
     Ok(Arc::new(Safety::new(
         &ctx.env,
@@ -210,7 +190,6 @@ fn engine<'a>(ctx: &'a Ctx, s: &'a Settings, safety: Arc<Safety>, mode: Mode) ->
     }
 }
 
-/// Read-only scan of the given (or all enabled) rules. Modifies nothing.
 pub fn analyze(ctx: &Ctx, rule_ids: Option<Vec<String>>, job: &Job) -> Result<AnalyzeReport> {
     let start = Instant::now();
     let s = settings::load(ctx);
@@ -264,8 +243,6 @@ pub fn analyze(ctx: &Ctx, rule_ids: Option<Vec<String>>, job: &Job) -> Result<An
     })
 }
 
-// ---------------------------------------------------------------- clean
-
 fn skipped_result(rule: &Rule, why: Skipped, running: Vec<String>) -> RuleClean {
     RuleClean {
         rule_id: rule.id.clone(),
@@ -281,11 +258,6 @@ fn skipped_result(rule: &Rule, why: Skipped, running: Vec<String>) -> RuleClean 
     }
 }
 
-/// Clean the given (or all enabled) rules.
-///
-/// Paths are always discovered here, on the server side, by re-scanning; nothing that
-/// identifies files to delete is ever taken from a caller. Used by the API, the CLI and
-/// (later) the scheduler, smart cleaning and the health check.
 pub fn run_clean(
     ctx: &Ctx,
     rule_ids: Option<Vec<String>>,
@@ -393,7 +365,6 @@ pub fn run_clean(
     let mut history_id = None;
     if !ran_ids.is_empty() {
         let id = random_id();
-        // A history write failure must not turn a completed clean into an error.
         let entry = HistoryEntry {
             id: id.clone(),
             at: now_rfc3339(),
@@ -418,8 +389,6 @@ pub fn run_clean(
         history_id,
     })
 }
-
-// ---------------------------------------------------------------- handlers
 
 fn parse_params<T: DeserializeOwned + Default>(v: Value) -> Result<T> {
     if v.is_null() {

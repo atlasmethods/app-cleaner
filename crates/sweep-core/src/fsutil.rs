@@ -1,4 +1,4 @@
-//! Small filesystem / time helpers shared by features.
+// Small filesystem / time helpers shared by features.
 
 use std::fs;
 use std::io::{self, Write};
@@ -7,7 +7,6 @@ use std::path::Path;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
-/// Write `bytes` to `path` atomically: temp file in the same directory, fsync, rename.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = path
         .parent()
@@ -31,7 +30,6 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     } else {
-        // Best effort: persist the rename itself.
         #[cfg(unix)]
         if let Ok(d) = fs::File::open(dir) {
             let _ = d.sync_all();
@@ -40,14 +38,12 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-/// Current time as RFC 3339 (UTC).
 pub fn now_rfc3339() -> String {
     OffsetDateTime::now_utc()
         .format(&Rfc3339)
         .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string())
 }
 
-/// Seconds since the Unix epoch.
 pub fn now_unix() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -55,14 +51,12 @@ pub fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
-/// 64 random bits from a CSPRNG (used for ids and temp names).
 pub fn random_u64() -> u64 {
     use rand::Rng;
     let mut rng: rand::rngs::StdRng = rand::make_rng();
     rng.next_u64()
 }
 
-/// 16 hex chars of randomness, e.g. for entity ids.
 pub fn random_id() -> String {
     format!("{:016x}", random_u64())
 }

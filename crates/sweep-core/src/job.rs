@@ -1,4 +1,4 @@
-//! Job handle passed to every API handler: progress reporting and cooperative cancellation.
+// Job handle passed to every API handler: progress reporting and cooperative cancellation.
 
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use crate::error::{ApiError, Result};
 
-/// Cooperative cancellation flag, cheap to clone.
 #[derive(Debug, Clone, Default)]
 pub struct CancelToken(Arc<AtomicBool>);
 
@@ -22,16 +21,12 @@ impl CancelToken {
     }
 }
 
-/// A progress update emitted while a job runs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressEvent {
-    /// Short machine-friendly phase name, e.g. "scan".
     pub stage: String,
-    /// 0.0..=1.0 when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fraction: Option<f64>,
-    /// Human readable status line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -64,14 +59,12 @@ impl ProgressEvent {
 
 type Sink = Box<dyn Fn(ProgressEvent) + Send + Sync>;
 
-/// Handle for one running API call.
 pub struct Job {
     token: CancelToken,
     sink: Option<Sink>,
 }
 
 impl Job {
-    /// A job that discards progress and is never cancelled unless `token` is.
     pub fn detached() -> Self {
         Self {
             token: CancelToken::new(),
@@ -95,7 +88,6 @@ impl Job {
     pub fn is_cancelled(&self) -> bool {
         self.token.is_cancelled()
     }
-    /// `Err(Cancelled)` when cancellation was requested; use with `?` in loops.
     pub fn check_cancelled(&self) -> Result<()> {
         if self.is_cancelled() {
             Err(ApiError::cancelled())

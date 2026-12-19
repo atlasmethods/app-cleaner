@@ -1,6 +1,4 @@
-# Browser rules. Chromium-family browsers (Chrome, Chromium, Edge, Brave, Opera, Vivaldi)
-# share one layout; Firefox profiles are found through `{firefox_profile}`.
-# See README.md for the schema.
+# Browser rules.
 
 [[rule]]
 id = "chrome.cache"

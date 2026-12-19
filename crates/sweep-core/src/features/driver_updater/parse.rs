@@ -1,4 +1,4 @@
-//! Parsers and PowerShell scripts for the driver updater.
+// Parsers and PowerShell scripts for the driver updater.
 
 use serde_json::Value;
 
@@ -57,7 +57,6 @@ impl DriverEntry {
             reboot_required: None,
         }
     }
-    /// The part of the id after `<source>:`.
     pub fn key(&self) -> &str {
         self.id.split_once(':').map(|x| x.1).unwrap_or(&self.id)
     }
@@ -70,7 +69,6 @@ fn s(v: &Value, k: &str) -> Option<String> {
         .filter(|x| !x.is_empty())
 }
 
-/// Remove markup from fwupd's AppStream descriptions (`<p>..</p><ul><li>..</li></ul>`).
 pub fn strip_tags(html: &str) -> String {
     let mut out = String::new();
     let mut in_tag = false;
@@ -94,8 +92,6 @@ fn has_flag(v: &Value, flag: &str) -> bool {
         .is_some_and(|a| a.iter().any(|f| f.as_str() == Some(flag)))
 }
 
-/// `fwupdmgr get-updates --json`. Exit status 2 ("nothing to do") is handled by the caller;
-/// this parses the success case. Text that is not JSON yields `Err`.
 pub fn parse_fwupd(out: &str) -> Result<Vec<DriverEntry>, String> {
     let t = out.trim();
     if t.is_empty() {
@@ -141,7 +137,6 @@ pub fn parse_fwupd(out: &str) -> Result<Vec<DriverEntry>, String> {
     Ok(list)
 }
 
-/// A recommended proprietary driver from `ubuntu-drivers devices`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UbuntuDevice {
     pub vendor: String,
@@ -149,8 +144,6 @@ pub struct UbuntuDevice {
     pub recommended: String,
 }
 
-/// `ubuntu-drivers devices`: blocks headed `== /sys/... ==` with `vendor :`, `model :` and
-/// `driver : <pkg> - <notes>` lines; the recommended driver is tagged `recommended`.
 pub fn parse_ubuntu_devices(out: &str) -> Vec<UbuntuDevice> {
     let mut v = Vec::new();
     let mut cur: Option<UbuntuDevice> = None;
@@ -181,7 +174,6 @@ pub fn parse_ubuntu_devices(out: &str) -> Vec<UbuntuDevice> {
             "vendor" => d.vendor = val.to_string(),
             "model" => d.model = val.to_string(),
             "driver" => {
-                // "nvidia-driver-535 - distro non-free recommended"
                 let (pkg, notes) = val.split_once(" - ").unwrap_or((val, ""));
                 let pkg = pkg.trim();
                 if notes.split_whitespace().any(|w| w == "recommended") && valid_pkg_name(pkg) {
@@ -194,8 +186,6 @@ pub fn parse_ubuntu_devices(out: &str) -> Vec<UbuntuDevice> {
     flush(&mut cur, &mut v);
     v
 }
-
-// ---------------------------------------------------------------- Windows Update
 
 pub const WIN_SEARCH_SCRIPT: &str = r#"$ErrorActionPreference = 'Stop'
 $session = New-Object -ComObject Microsoft.Update.Session
@@ -215,7 +205,6 @@ foreach ($u in $result.Updates) {
 ConvertTo-Json -InputObject @($out) -Compress
 "#;
 
-/// GUID (`UpdateID`) check; these are embedded in a PowerShell script.
 pub fn valid_update_id(s: &str) -> bool {
     s.len() == 36
         && s.char_indices().all(|(i, c)| match i {
@@ -274,7 +263,6 @@ ConvertTo-Json -InputObject ([pscustomobject]@{{
     ))
 }
 
-/// Windows PowerShell's `ConvertTo-Json` emits an array, a lone object, or nothing.
 fn json_items(t: &str) -> Result<Vec<Value>, String> {
     let t = t.trim().trim_start_matches('\u{feff}');
     if t.is_empty() {
@@ -290,7 +278,6 @@ fn json_items(t: &str) -> Result<Vec<Value>, String> {
     }
 }
 
-/// `/Date(1700000000000)/` (PowerShell 5.1 serialisation) or an ISO string -> `YYYY-MM-DD`.
 fn normalise_date(s: &str) -> Option<String> {
     if let Some(ms) = s
         .strip_prefix("/Date(")
@@ -311,7 +298,6 @@ fn normalise_date(s: &str) -> Option<String> {
     ok.then(|| d.to_string())
 }
 
-/// Version-looking suffix of a driver title: `Intel - Net - 22.1.0.4` -> `22.1.0.4`.
 fn version_from_title(title: &str) -> Option<String> {
     title
         .split_whitespace()
@@ -325,7 +311,6 @@ fn version_from_title(title: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Output of [`WIN_SEARCH_SCRIPT`].
 pub fn parse_windows_drivers(out: &str) -> Result<Vec<DriverEntry>, String> {
     let mut v = Vec::new();
     for it in json_items(out)? {
@@ -350,11 +335,9 @@ pub fn parse_windows_drivers(out: &str) -> Result<Vec<DriverEntry>, String> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct WinInstall {
     pub reboot_required: bool,
-    /// (update id lower-cased, result code, hresult, reboot)
     pub updates: Vec<(String, i64, i64, bool)>,
 }
 
-/// Output of [`win_install_script`].
 pub fn parse_windows_install(out: &str) -> Result<WinInstall, String> {
     let items = json_items(out)?;
     let Some(v) = items.into_iter().next() else {
@@ -390,7 +373,6 @@ pub fn parse_windows_install(out: &str) -> Result<WinInstall, String> {
 mod tests {
     use super::*;
 
-    /// Captured shape of `fwupdmgr get-updates --json` (fwupd 1.9, trimmed).
     const FWUPD: &str = r#"{
   "Devices" : [
     {
@@ -472,7 +454,6 @@ mod tests {
         assert!(parse_fwupd("{}").unwrap().is_empty());
         assert!(parse_fwupd(r#"{"Devices":[]}"#).unwrap().is_empty());
         assert!(parse_fwupd("No updatable devices").is_err());
-        // hostile device id
         assert!(
             parse_fwupd(r#"{"Devices":[{"DeviceId":"-x","Releases":[{"Version":"1"}]}]}"#)
                 .unwrap()
@@ -481,7 +462,6 @@ mod tests {
         assert_eq!(strip_tags("<p>a</p><ul><li>b   c</li></ul>"), "a b c");
     }
 
-    /// `ubuntu-drivers devices` on Ubuntu 22.04 with an NVIDIA GPU.
     const UBUNTU: &str = "\
 == /sys/devices/pci0000:00/0000:00:01.0/0000:01:00.0 ==
 modalias : pci:v000010DEd00002504sv00001462sd0000397Dbc03sc00i00
@@ -525,17 +505,14 @@ driver   : bcmwl-kernel-source - distro non-free
         assert_eq!(v[0].reboot_required, Some(false));
         assert_eq!(v[1].new_version.as_deref(), Some("2023-07-22"));
         assert_eq!(v[1].reboot_required, Some(true));
-        // single object (PowerShell unwraps one-element arrays)
         let one =
             r#"{"Title":"X","DriverModel":"","UpdateID":"a1b2c3d4-0000-1111-2222-333344445555"}"#;
         let v = parse_windows_drivers(one).unwrap();
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].device_name, "X");
-        // nothing / empty array / BOM
         assert!(parse_windows_drivers("").unwrap().is_empty());
         assert!(parse_windows_drivers("[]").unwrap().is_empty());
         assert!(parse_windows_drivers("\u{feff}[]\r\n").unwrap().is_empty());
-        // invalid ids are dropped, garbage is an error
         assert!(
             parse_windows_drivers(r#"[{"Title":"x","UpdateID":"'; calc; '"}]"#)
                 .unwrap()
@@ -566,7 +543,6 @@ driver   : bcmwl-kernel-source - distro non-free
                 true
             )]
         );
-        // one-element Updates unwrapped by PowerShell
         let r = parse_windows_install(r#"{"ResultCode":4,"RebootRequired":false,"Updates":{"UpdateID":"a1b2c3d4-0000-1111-2222-333344445555","ResultCode":4,"HResult":-2145116147}}"#).unwrap();
         assert_eq!(r.updates[0].1, 4);
         assert_eq!(r.updates[0].2, -2145116147);

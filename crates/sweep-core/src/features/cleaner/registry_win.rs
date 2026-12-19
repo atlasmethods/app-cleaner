@@ -1,4 +1,4 @@
-//! Windows registry MRU cleaning (HKCU only; keys are allow-listed by rule validation).
+// Windows registry MRU cleaning (HKCU only; keys are allow-listed by rule validation).
 
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, KEY_WRITE};
 use winreg::RegKey;
@@ -19,7 +19,6 @@ fn open(key: &str, write: bool) -> Result<Option<RegKey>, String> {
     }
 }
 
-/// Number of values and/or subkeys `clear` would remove.
 pub fn count(key: &str, values: bool, subkeys: bool) -> Result<u64, String> {
     let Some(k) = open(key, false)? else {
         return Ok(0);
@@ -34,7 +33,6 @@ pub fn count(key: &str, values: bool, subkeys: bool) -> Result<u64, String> {
     Ok(n)
 }
 
-/// Delete the values and/or subkeys; returns how many were removed.
 pub fn clear(key: &str, values: bool, subkeys: bool) -> Result<u64, String> {
     let Some(k) = open(key, true)? else {
         return Ok(0);

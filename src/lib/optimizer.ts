@@ -1,7 +1,7 @@
+// Running / startup apps that could be put to sleep, biggest memory first.
 import type { OptimizerApp, SleepResult, WakeResult } from '../api/optimizer';
 import { formatBytes } from './format';
 
-/** Running / startup apps that could be put to sleep, biggest memory first. */
 export function activeApps(apps: OptimizerApp[]): OptimizerApp[] {
   return apps
     .filter((a) => !a.sleeping)
@@ -12,7 +12,6 @@ export function sleepingApps(apps: OptimizerApp[]): OptimizerApp[] {
   return apps.filter((a) => a.sleeping).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Apps "Sleep all" would act on: not protected and not asleep already. */
 export function sleepable(apps: OptimizerApp[]): OptimizerApp[] {
   return activeApps(apps).filter((a) => !a.protected);
 }
@@ -23,14 +22,12 @@ export interface Summary {
   memoryLabel: string;
 }
 
-/** Headline numbers for the summary card: only apps that are not asleep and run something. */
 export function summarize(apps: OptimizerApp[]): Summary {
   const running = activeApps(apps).filter((a) => a.processes.length > 0);
   const memoryBytes = running.reduce((s, a) => s + a.backgroundMemoryBytes, 0);
   return { runningApps: running.length, memoryBytes, memoryLabel: formatBytes(memoryBytes) };
 }
 
-/** One line under an app row: memory / CPU, or what starts automatically. */
 export function appSubline(a: OptimizerApp): string {
   const parts: string[] = [];
   if (a.processes.length > 0) {
@@ -45,7 +42,6 @@ export function appSubline(a: OptimizerApp): string {
   return parts.join(' - ');
 }
 
-/** Text for the result note after sleeping apps; empty when everything went cleanly. */
 export function sleepReport(results: SleepResult[]): { ok: boolean; text: string } {
   const bad = results.filter((r) => !r.ok);
   const stuck = results.reduce((s, r) => s + (r.stillRunning ?? 0), 0);

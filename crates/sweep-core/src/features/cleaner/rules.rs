@@ -1,4 +1,4 @@
-//! Cleaning rules: ClearSweep's own declarative rule files (see `rules/README.md`).
+// Cleaning rules: ClearSweep's own declarative rule files (see `rules/README.md`).
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -19,7 +19,6 @@ const FILES: &[(&str, &str)] = &[
     ("apps.toml", include_str!("rules/apps.toml")),
 ];
 
-/// Operating system names as written in rule files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OsName {
@@ -60,7 +59,6 @@ pub enum Family {
     Firefox,
 }
 
-/// Names of processes that mean the app is running, per OS.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Processes {
@@ -89,45 +87,33 @@ fn star() -> String {
     "*".to_string()
 }
 
-/// Delete files under `base` that match `pattern`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FilesTarget {
     #[serde(default)]
     pub os: Vec<OsName>,
-    /// Path template. Ignored when `literal_base` is set.
     #[serde(default)]
     pub base: String,
-    /// Absolute directory from validated user settings (custom include entries only);
-    /// never read from rule files.
     #[serde(skip)]
     pub literal_base: Option<PathBuf>,
-    /// Glob matched against file names.
     #[serde(default = "star")]
     pub pattern: String,
     #[serde(default)]
     pub recursive: bool,
-    /// Only files at least this old.
     #[serde(default)]
     pub min_age_hours: Option<u32>,
-    /// Use `tempMinAgeHours` from settings as the minimum age.
     #[serde(default)]
     pub min_age_from_settings: bool,
-    /// Remove directories that end up empty (respecting the age filter).
     #[serde(default)]
     pub remove_empty_dirs: bool,
-    /// Keep the base directory itself (default). When false it is removed if empty.
     #[serde(default = "yes")]
     pub keep_base: bool,
-    /// Only entries owned by the current user (Unix; no-op elsewhere).
     #[serde(default)]
     pub owned_by_user: bool,
-    /// Entry names (globs) never touched at any depth; matching directories are skipped whole.
     #[serde(default)]
     pub skip_names: Vec<String>,
 }
 
-/// Delete individual files (globs allowed in the template).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FileTarget {
@@ -136,7 +122,6 @@ pub struct FileTarget {
     pub path: String,
 }
 
-/// Row-level cleaning of a SQLite database.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SqliteTarget {
@@ -144,11 +129,9 @@ pub struct SqliteTarget {
     pub os: Vec<OsName>,
     pub db: String,
     pub statements: Vec<String>,
-    /// Single-value query reporting the rows the statements will remove.
     pub count_query: String,
 }
 
-/// Cookie database cleaning honouring the keep list.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CookiesTarget {
@@ -158,7 +141,6 @@ pub struct CookiesTarget {
     pub db: String,
 }
 
-/// Run a program (only if it exists).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CommandTarget {
@@ -167,12 +149,10 @@ pub struct CommandTarget {
     pub program: String,
     #[serde(default)]
     pub args: Vec<String>,
-    /// Shown as the action name; defaults to the program name.
     #[serde(default)]
     pub label: Option<String>,
 }
 
-/// The OS trash / recycle bin.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TrashTarget {
@@ -180,7 +160,6 @@ pub struct TrashTarget {
     pub os: Vec<OsName>,
 }
 
-/// Windows registry values / subkeys under an allow-listed HKCU key.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegistryTarget {
@@ -206,7 +185,6 @@ pub enum Target {
 }
 
 impl Target {
-    /// OS restriction of this target (empty = every OS of the rule).
     pub fn os_list(&self) -> &[OsName] {
         match self {
             Target::Files(t) => &t.os,
@@ -242,7 +220,6 @@ impl Rule {
     pub fn applies_to(&self, os: Os) -> bool {
         self.os.contains(&OsName::from_os(os))
     }
-    /// Targets that apply on `os`.
     pub fn targets_for(&self, os: Os) -> impl Iterator<Item = &Target> {
         let name = OsName::from_os(os);
         self.targets.iter().filter(move |t| {
@@ -272,18 +249,14 @@ fn parse_all() -> Result<Vec<Rule>, String> {
     Ok(all)
 }
 
-/// Every embedded rule (all operating systems). Panics if an embedded file is malformed;
-/// the unit tests parse and validate them all so this cannot ship broken.
 pub fn all_rules() -> &'static [Rule] {
     static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
     RULES.get_or_init(|| parse_all().unwrap_or_else(|e| panic!("embedded rules are invalid: {e}")))
 }
 
-/// Registry keys a rule may touch (HKCU only, Explorer MRU lists).
 pub const REGISTRY_ALLOWED_PREFIX: &str =
     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\";
 
-/// Validate a set of rules; returns human-readable problems (empty = valid).
 pub fn validate(rules: &[Rule]) -> Vec<String> {
     let mut errs = Vec::new();
     let mut ids = HashSet::new();
@@ -353,7 +326,6 @@ fn check_template(rule: &Rule, target: &Target, tpl: &str, errs: &mut Vec<String
     match template::parse(tpl) {
         Err(e) => errs.push(format!("{id}: {e}")),
         Ok((var, comps)) => {
-            // OS-only variables must only be used by targets that run on that OS only.
             let effective: Vec<OsName> = if target.os_list().is_empty() {
                 rule.os.clone()
             } else {
@@ -458,11 +430,9 @@ fn validate_target(rule: &Rule, t: &Target, errs: &mut Vec<String>) {
         }
     }
     if let Target::Sqlite(_) | Target::Cookies(_) = t {
-        // fine
     }
 }
 
-/// Rules that apply to `os`, in file order.
 pub fn rules_for_os(os: Os) -> Vec<&'static Rule> {
     all_rules().iter().filter(|r| r.applies_to(os)).collect()
 }

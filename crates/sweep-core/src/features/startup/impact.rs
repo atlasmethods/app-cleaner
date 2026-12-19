@@ -1,4 +1,4 @@
-//! Matching startup items to running processes, and the "impact" grade.
+// Matching startup items to running processes, and the "impact" grade.
 
 use crate::procs::{name_matches, ProcDetail};
 
@@ -6,14 +6,11 @@ use super::model::Impact;
 
 const MB: u64 = 1024 * 1024;
 
-/// The executable of a command line (a `Run` value, a desktop `Exec=`, a cron line).
-/// Handles quotes, `env VAR=x cmd`, `sh -c "cmd"` and unquoted Windows paths with spaces.
 pub fn exe_from_command(cmd: &str) -> Option<String> {
     let cmd = cmd.trim();
     if cmd.is_empty() {
         return None;
     }
-    // Unquoted Windows path that contains spaces: `C:\Program Files\X\x.exe /background`.
     let b = cmd.as_bytes();
     let drive = b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
     if drive {
@@ -262,7 +259,6 @@ mod tests {
         assert!(proc_matches("/opt/Slack/slack", &slack));
         assert!(proc_matches("/opt/Slack/slack", &helper));
         assert!(!proc_matches("/opt/Slack/slack", &other));
-        // Generic directories never make two programs "the same app".
         let cat = p(4, "cat", Some("/usr/bin/cat"), 1, 0.0);
         assert!(!proc_matches("/usr/bin/slack", &cat));
         assert!(proc_matches("slack", &slack));

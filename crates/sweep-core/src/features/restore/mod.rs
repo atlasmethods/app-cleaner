@@ -1,20 +1,4 @@
-//! System restore: list, create and delete restore points, and put ClearSweep's own backups back.
-//!
-//! Methods:
-//! - `restore.list_points { elevate? }`: `{ supported, tool, tools, hint, canCreate, canDeleteOld,
-//!   canOpenSystemTool, needsAdmin, warnings, points }`. Points come from the operating system
-//!   (Windows restore points, Timeshift, Snapper, Time Machine local snapshots) and from
-//!   ClearSweep's own backups (`<data>/backups`, kind `clearsweep-backup`).
-//! - `restore.create_point { description }` (administrator rights).
-//! - `restore.delete_point { id }`: never the most recent operating-system point; Windows cannot
-//!   delete single points (see `restore.delete_old`).
-//! - `restore.delete_old`: Windows, deletes every restore point except the most recent one.
-//! - `restore.restore { id }`: ClearSweep backups only (registry / configuration, uninstall entries,
-//!   drivers, removed startup items and removed browser add-ons). An operating-system rollback must be done
-//!   with the system's own tool (`restore.open_system_tool` opens it where there is one).
-//!
-//! Ids sent by the client are validated against a strict grammar and, for anything that changes
-//! the system, looked up again in a fresh listing.
+// System restore: list, create and delete restore points, and put ClearSweep's own backups back.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -41,7 +25,6 @@ mod tests;
 
 use parse::RawPoint;
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "restore.list_points",
     "restore.create_point",
@@ -60,8 +43,6 @@ pub fn register(r: &mut Registry) {
     r.add("restore.open_system_tool", open_tool_handler);
 }
 
-// ---------------------------------------------------------------- model
-
 pub const KIND_WINDOWS: &str = "windows-restore-point";
 pub const KIND_TIMESHIFT: &str = "timeshift";
 pub const KIND_SNAPPER: &str = "snapper";
@@ -78,14 +59,10 @@ pub struct Point {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
     pub deletable: bool,
-    /// ClearSweep can put this back itself.
     pub restorable: bool,
-    /// The newest point of its tool: never deletable.
     pub is_newest: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// For ClearSweep backups: `registry`, `config`, `uninstall-entry`, `drivers`, `startup` or
-    /// `plugins`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup_kind: Option<&'static str>,
 }
@@ -141,8 +118,6 @@ fn hint_for(os: Os) -> &'static str {
     }
 }
 
-// ---------------------------------------------------------------- ids
-
 fn is_snapper_config(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
@@ -174,7 +149,6 @@ fn is_tmutil_date(s: &str) -> bool {
         })
 }
 
-/// A parsed, validated point id.
 #[derive(Debug, Clone, PartialEq)]
 enum PointId {
     Windows(String),
@@ -203,8 +177,6 @@ fn parse_id(id: &str) -> Result<PointId> {
         _ => Err(bad()),
     }
 }
-
-// ---------------------------------------------------------------- listing
 
 struct Listed {
     point: Point,
@@ -346,7 +318,6 @@ fn list_os(ctx: &Ctx, tools: &[Tool], elevate: bool) -> OsListing {
             },
         }
     }
-    // The newest point of each group is protected.
     let groups: std::collections::HashSet<String> =
         listed.iter().map(|l| l.group.clone()).collect();
     for g in groups {
@@ -409,7 +380,6 @@ fn manifest_created(m: &Value, name: &str) -> Option<String> {
         .or_else(|| ts_of(name).and_then(iso_from_unix))
 }
 
-/// A startup backup can be put back on the operating system it was made on.
 fn startup_restorable(m: &Value, os: Os) -> bool {
     let Some(items) = m.get("items").and_then(Value::as_array) else {
         return false;
@@ -426,7 +396,6 @@ fn startup_restorable(m: &Value, os: Os) -> bool {
         )
 }
 
-/// ClearSweep's own backups.
 fn list_backups(ctx: &Ctx) -> Vec<Point> {
     let mut out = Vec::new();
     let Ok(rd) = fs::read_dir(backup::backups_dir(ctx)) else {
@@ -449,7 +418,7 @@ fn list_backups(ctx: &Ctx) -> Vec<Point> {
         let (description, created, restorable, bk) = match kind {
             BackupKind::Registry | BackupKind::Config => {
                 let Ok(m) = backup::read_manifest(&path) else {
-                    continue; // aborted attempt without a manifest
+                    continue;
                 };
                 let what = if kind == BackupKind::Registry {
                     "Registry backup"
@@ -499,7 +468,7 @@ fn list_backups(ctx: &Ctx) -> Vec<Point> {
                     continue;
                 };
                 if !plugin_restore::listed(&m) {
-                    continue; // a plain enable/disable, nothing to put back
+                    continue;
                 }
                 (
                     manifest_description(&m, "Removed browser add-on"),
@@ -569,8 +538,6 @@ fn list_handler(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     }))
 }
 
-// ---------------------------------------------------------------- create
-
 #[derive(Deserialize)]
 struct CreateParams {
     description: String,
@@ -600,7 +567,6 @@ fn ps_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-/// The PowerShell that creates a restore point and reports what happened on stdout.
 pub fn windows_create_script(description: &str) -> String {
     format!(
         "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; \
@@ -693,8 +659,6 @@ fn create_handler(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     }
 }
 
-// ---------------------------------------------------------------- delete
-
 #[derive(Deserialize)]
 struct IdParams {
     id: String,
@@ -713,7 +677,6 @@ fn delete_handler(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
         )),
         other => {
             let tools = detect(ctx);
-            // Look the point up again, and never remove the newest one.
             let listing = list_os(ctx, &tools, true);
             let Some(pt) = listing.points.iter().find(|x| x.id == p.id) else {
                 return Err(ApiError::not_found("That restore point no longer exists"));
@@ -767,7 +730,6 @@ fn delete_old_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
             json!({ "ok": true, "deleted": 0, "remaining": n, "message": "Only the most recent restore point exists; nothing to delete." }),
         );
     }
-    // At most n-1 deletions of the oldest shadow copy: the newest restore point cannot be reached.
     let script = format!(
         "$d=0; for($i=0;$i -lt {};$i++){{ vssadmin delete shadows /for={} /oldest /quiet | Out-Null; if($LASTEXITCODE -ne 0){{ 'FAIL ' + $LASTEXITCODE; break }}; $d++; 'OK' }}",
         n - 1,
@@ -801,8 +763,6 @@ fn delete_old_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
         },
     }))
 }
-
-// ---------------------------------------------------------------- restore
 
 fn reg_file_text(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFF, 0xFE]) {

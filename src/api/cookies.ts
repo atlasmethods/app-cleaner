@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::cookies` (serde camelCase). */
+// Mirrors `sweep_core::features::cookies` (serde camelCase).
 export const COOKIES_METHODS = [
   'cookies.list',
   'cookies.get_keep_list',
@@ -10,7 +10,6 @@ export const COOKIES_METHODS = [
 export type CookiesMethod = (typeof COOKIES_METHODS)[number];
 
 export interface CookieDomain {
-  /** Normalized: lower case, no leading dot. */
   domain: string;
   count: number;
   browsers: string[];

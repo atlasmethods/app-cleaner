@@ -1,15 +1,4 @@
-//! Cookie manager: list browser cookies and maintain a keep-list.
-//!
-//! Methods:
-//! - `cookies.list`: `[{domain, count, browsers, kept}]` across all browser profiles.
-//! - `cookies.get_keep_list` / `cookies.set_keep_list { domains }`: `{ domains }`.
-//! - `cookies.intelligent_scan`: adds commonly used sites found in the cookie
-//!   databases to the keep list; returns `{ domains, added }`.
-//! - `cookies.delete { domains, closeApps? }`: deletes those domains' cookies (and their
-//!   subdomains') in every browser. An explicit delete overrides the keep list.
-//!
-//! Cookie database locations come from the `cookies` targets of the cleaner rules, so
-//! there is a single source of truth.
+// Cookie manager: list browser cookies and maintain a keep-list.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,7 +18,6 @@ use crate::features::settings::{self, CloseBrowsers};
 use crate::job::Job;
 use crate::safety::{key_of_path, ExcludeSet};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "cookies.list",
     "cookies.get_keep_list",
@@ -46,7 +34,6 @@ pub fn register(r: &mut Registry) {
     r.add("cookies.delete", delete);
 }
 
-/// Sites people commonly stay signed in to. `intelligent_scan` keeps the ones found.
 pub const KNOWN_SITES: &[&str] = &[
     "google.com",
     "youtube.com",
@@ -124,8 +111,6 @@ pub const KNOWN_SITES: &[&str] = &[
     "wellsfargo.com",
 ];
 
-/// Normalize a user-entered domain: lower-case, no scheme, path, port or leading dots.
-/// Returns `None` if nothing usable is left.
 pub fn normalize_domain(input: &str) -> Option<String> {
     let mut s = input.trim().to_lowercase();
     if let Some((_, rest)) = s.split_once("://") {
@@ -156,8 +141,6 @@ pub fn normalize_domain(input: &str) -> Option<String> {
     }
     Some(s)
 }
-
-// ---------------------------------------------------------------- database discovery
 
 struct CookieDb<'a> {
     rule: &'a Rule,
@@ -196,8 +179,6 @@ fn cookie_rules(ctx: &Ctx) -> Vec<Rule> {
         .collect()
 }
 
-// ---------------------------------------------------------------- listing
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CookieDomain {
@@ -207,10 +188,8 @@ pub struct CookieDomain {
     pub kept: bool,
 }
 
-/// Aggregate cookies by normalized host across every browser profile found.
 pub fn list_domains(ctx: &Ctx) -> Vec<CookieDomain> {
     let s = settings::load(ctx);
-    // Listing is read-only, so an invalid exclusion list must not hide the cookies.
     let excludes = ExcludeSet::empty();
     let rules = cookie_rules(ctx);
     let mut agg: BTreeMap<String, (u64, BTreeSet<String>)> = BTreeMap::new();
@@ -241,8 +220,6 @@ pub fn list_domains(ctx: &Ctx) -> Vec<CookieDomain> {
 fn list(ctx: &Ctx, _p: Value, _job: &Job) -> Result<Value> {
     Ok(serde_json::to_value(list_domains(ctx))?)
 }
-
-// ---------------------------------------------------------------- keep list
 
 #[derive(Deserialize)]
 struct DomainsParams {
@@ -281,8 +258,6 @@ fn intelligent_scan(ctx: &Ctx, _p: Value, _job: &Job) -> Result<Value> {
     Ok(serde_json::json!({ "domains": s.cookie_keep, "added": added }))
 }
 
-// ---------------------------------------------------------------- delete
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DeleteParams {
@@ -295,7 +270,6 @@ struct DeleteParams {
 pub struct BrowserDelete {
     pub browser: String,
     pub deleted: u64,
-    /// `app_running` or `in_use` when nothing could be deleted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skipped: Option<&'static str>,
     pub errors: Vec<String>,
@@ -321,7 +295,6 @@ fn delete(ctx: &Ctx, p: Value, job: &Job) -> Result<Value> {
     let dbs = cookie_dbs(ctx, &excludes, &rules);
     let mut procs = ctx.procs.list();
 
-    // Group by browser (rule) so a running browser is handled once.
     let mut by_rule: BTreeMap<String, Vec<&CookieDb>> = BTreeMap::new();
     for db in &dbs {
         by_rule.entry(db.rule.id.clone()).or_default().push(db);

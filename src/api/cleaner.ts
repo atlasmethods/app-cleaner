@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::cleaner` (serde camelCase). */
+// Mirrors `sweep_core::features::cleaner` (serde camelCase).
 import type { CloseBrowsers } from './settings';
 
 export const CLEANER_METHODS = [
@@ -17,7 +17,6 @@ export interface RuleInfo {
   name: string;
   description: string;
   warning?: string;
-  /** Currently selected (settings.selectedRules, or the rule's own default). */
   enabled: boolean;
   defaultEnabled: boolean;
 }
@@ -54,7 +53,6 @@ export interface AnalyzeItem {
   appRunning: boolean;
   errors: PathErr[];
   actions: string[];
-  /** Temp folders / files left alone because a program still uses them (not an error). */
   inUseSkipped?: number;
 }
 
@@ -78,7 +76,6 @@ export interface RuleClean {
   actions: string[];
   runningApps: string[];
   closedApps: string[];
-  /** Temp folders / files left alone because a program still uses them (not an error). */
   inUseSkipped?: number;
 }
 
@@ -101,7 +98,6 @@ export type HistorySource = 'manual' | 'auto' | 'smart' | 'scheduled' | 'health'
 
 export interface HistoryEntry {
   id: string;
-  /** RFC 3339 */
   at: string;
   totalBytes: number;
   totalFiles: number;

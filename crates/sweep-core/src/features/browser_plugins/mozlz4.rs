@@ -1,17 +1,13 @@
-//! Mozilla's `mozLz4` container: the magic `mozLz40\0`, the decompressed size as a
-//! little-endian `u32`, then a plain LZ4 block. Firefox uses it for `addonStartup.json.lz4`,
-//! `search.json.mozlz4`, session backups and more.
+// Mozilla's `mozLz4` container: the magic `mozLz40\0`, the decompressed size as a little-endian `u32`, then a plain LZ4 block.
 
 use crate::error::{ApiError, Result};
 
 pub const MAGIC: &[u8; 8] = b"mozLz40\0";
-/// Refuse to inflate anything larger than this (a corrupt size field must not exhaust memory).
 const MAX_SIZE: usize = 256 * 1024 * 1024;
 
 pub fn compress(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() / 2 + 16);
     out.extend_from_slice(MAGIC);
-    // `compress_prepend_size` writes exactly the u32 LE length Firefox expects.
     out.extend_from_slice(&lz4_flex::block::compress_prepend_size(data));
     out
 }

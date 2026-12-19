@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::health` (serde camelCase). */
+// Mirrors `sweep_core::features::health` (serde camelCase).
 import type { CloseBrowsers } from './settings';
 import type { StartupImpact } from './startup';
 
@@ -41,18 +41,14 @@ export interface HealthCategory {
   id: CategoryId;
   title: string;
   status: HealthStatus;
-  /** For `unavailable`: the reason. */
   summary: string;
   findings: Finding[];
-  /** There is something `health.fix` can do for this category. */
   fixable: boolean;
   metrics: Record<string, number>;
 }
 
 export interface HealthReport {
-  /** 0..100, `null` when no category could be measured. */
   score: number | null;
-  /** RFC 3339 */
   scannedAt: string;
   categories: HealthCategory[];
 }
@@ -74,7 +70,6 @@ export interface PartResult {
   removedBytes: number;
   removedFiles: number;
   removedRows: number;
-  /** Privacy / space: browsers that were running, so their data was left alone. */
   blockedApps: string[];
   items: ItemResult[];
 }
@@ -82,7 +77,6 @@ export interface PartResult {
 export interface FixReport {
   parts: PartResult[];
   cancelled: boolean;
-  /** Fresh analysis after the fix; `null` when cancelled. */
   report: HealthReport | null;
 }
 

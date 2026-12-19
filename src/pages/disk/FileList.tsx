@@ -1,3 +1,4 @@
+// File list for the disk page.
 import { ChevronLeft, FolderOpen, Loader2, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {
@@ -31,11 +32,9 @@ interface Props {
   onDeleted: (r: DeleteFilesResult) => void;
 }
 
-/** Paged, sortable file list with selection, delete and "open folder". */
 export function FileList({ scanId, filter, title, onBack, onDeleted }: Props) {
   const [sort, setSort] = useState<FileSort>('size');
   const first = useCall<FilesPage, FilesParams>('disk_analyzer.files');
-  // Pages after the first, and files deleted since the first page was fetched.
   const [more, setMore] = useState<FileRow[]>([]);
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [loadingMore, setLoadingMore] = useState(false);

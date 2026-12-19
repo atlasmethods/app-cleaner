@@ -1,4 +1,4 @@
-//! Request guards: Host check (all routes), token + Origin checks (`/api/*`).
+// Request guards: Host check (all routes), token + Origin checks (`/api/*`).
 
 use axum::extract::{Request, State};
 use axum::http::{header, StatusCode};
@@ -9,7 +9,6 @@ use subtle::ConstantTimeEq;
 
 use crate::AppState;
 
-/// 32 random bytes, hex encoded.
 pub fn generate_token() -> String {
     let mut buf = [0u8; 32];
     getrandom::fill(&mut buf).expect("OS random number generator unavailable");
@@ -20,7 +19,6 @@ fn allowed_authorities(port: u16) -> [String; 2] {
     [format!("127.0.0.1:{port}"), format!("localhost:{port}")]
 }
 
-/// DNS-rebinding defence: the Host header must be a loopback name with our port.
 pub async fn host_guard(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
     let host = req
         .headers()
@@ -33,7 +31,6 @@ pub async fn host_guard(State(state): State<Arc<AppState>>, req: Request, next: 
     }
 }
 
-/// Token must match exactly (constant time); a present Origin must be our own.
 pub async fn api_guard(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
     let supplied = req
         .headers()

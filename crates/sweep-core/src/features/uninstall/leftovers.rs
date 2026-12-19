@@ -1,9 +1,4 @@
-//! Leftover detection after an uninstall, and their (server-verified) removal.
-//!
-//! Matching is deliberately conservative: a folder is a candidate only when its name is
-//! exactly (case-insensitive) one of the names derived from the application's display
-//! name, package id or bundle id, inside a per-user application-data root. Protected
-//! paths, OS trees and the user's exclusions are never candidates.
+// Leftover detection after an uninstall, and their (server-verified) removal.
 
 use std::collections::HashSet;
 use std::fs;
@@ -19,7 +14,6 @@ use crate::job::Job;
 use crate::pkgutil::path_size;
 use crate::safety::{io_message, ExcludeSet, SafeDeleter, Safety};
 
-/// Folder names shared by many programs; never treated as belonging to one application.
 const GENERIC: &[&str] = &[
     "app",
     "apps",
@@ -88,7 +82,6 @@ const GENERIC: &[&str] = &[
     "gtk-4.0",
 ];
 
-/// Reverse-DNS bundle / flatpak id charset.
 pub fn valid_bundle_id(s: &str) -> bool {
     s.len() >= 5
         && s.len() <= 200
@@ -115,7 +108,6 @@ fn strip_parenthetical(name: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Lower-case folder names that could belong to the application.
 pub fn candidate_names(name: &str, id: &str) -> Vec<String> {
     let mut raw: Vec<String> = Vec::new();
     let base = strip_parenthetical(name).to_lowercase();
@@ -226,7 +218,6 @@ pub fn desktop_entries(
     out
 }
 
-/// Candidate leftovers for an application (`name`, `id`, optional macOS `bundle_id`).
 pub fn scan(ctx: &Ctx, name: &str, id: &str, bundle_id: Option<&str>) -> Vec<Leftover> {
     let names = candidate_names(name, id);
     let set: HashSet<String> = names.iter().cloned().collect();
@@ -371,7 +362,7 @@ pub fn scan(ctx: &Ctx, name: &str, id: &str, bundle_id: Option<&str>) -> Vec<Lef
         }
         match &excludes {
             Some(x) if x.is_excluded(&p) => continue,
-            None => continue, // unreadable exclusion list: refuse to propose deletions
+            None => continue,
             _ => {}
         }
         if !seen.insert(p.clone()) {
@@ -402,8 +393,6 @@ pub struct PathResult {
 }
 
 fn delete_one(safety: &Arc<Safety>, path: &Path, job: &Job) -> std::result::Result<u64, String> {
-    // The tree walk below checks every entry, but a protected folder itself must be refused
-    // before its (unprotected) contents are touched.
     let path = crate::safety::normalize(path);
     let path = path.as_path();
     if !path.is_absolute() {
@@ -418,7 +407,6 @@ fn delete_one(safety: &Arc<Safety>, path: &Path, job: &Job) -> std::result::Resu
     if !meta.file_type().is_dir() {
         return deleter.remove_file(path).map_err(|e| e.message());
     }
-    // Tree: files first, then directories bottom-up; links are unlinked, never followed.
     let mut bytes = 0u64;
     let mut failures: Vec<String> = Vec::new();
     for entry in WalkDir::new(path)
@@ -459,8 +447,6 @@ fn delete_one(safety: &Arc<Safety>, path: &Path, job: &Job) -> std::result::Resu
     }
 }
 
-/// Delete exactly the paths in `wanted` that appear in `allowed` (the server-side scan).
-/// Everything else is reported as refused.
 pub fn remove_verified(
     ctx: &Ctx,
     wanted: &[String],
@@ -508,7 +494,6 @@ pub fn remove_verified(
     Ok(results)
 }
 
-/// Remove one AppImage file (plus the `.desktop` launchers that start exactly that file).
 pub fn remove_appimage(ctx: &Ctx, path: &Path, job: &Job) -> Result<(u64, Vec<String>)> {
     let s = settings::load(ctx);
     let excludes = ExcludeSet::from_settings(&ctx.env, &s)?;
@@ -556,14 +541,12 @@ mod tests {
             ]
         );
         assert_eq!(candidate_names("GIMP", "dpkg:gimp"), ["gimp"]);
-        // too short / generic / path-like names give nothing
         assert!(candidate_names("Go", "dpkg:go").is_empty());
         assert!(candidate_names("Config", "dpkg:config").is_empty());
         assert!(candidate_names("Cache", "x").is_empty());
         assert!(candidate_names("../etc", "x").is_empty());
         assert!(candidate_names("", "").is_empty());
         assert!(candidate_names("Microsoft", "x").is_empty());
-        // package key adds its own name
         assert_eq!(
             candidate_names("Some App", "snap:some-app"),
             ["some app", "some-app", "some_app", "someapp"]
@@ -653,7 +636,6 @@ mod tests {
             .collect();
         assert_eq!(files, ["obsidian.desktop"]);
         assert!(v.iter().all(|l| l.kind == "launcher"));
-        // exact AppImage path match
         let set = HashSet::new();
         let hits = desktop_entries(
             &c,
@@ -725,7 +707,6 @@ mod tests {
                 "Saved Application State/org.example.widget.savedState",
             ]
         );
-        // an Apple bundle id from the client is ignored
         let v = scan(&c, "Widget", "macapp:/x", Some("com.apple.Safari"));
         assert!(v.iter().all(|l| !l.path.contains("Safari")));
     }
@@ -733,8 +714,6 @@ mod tests {
     #[test]
     fn protected_and_excluded_paths_are_never_candidates() {
         let (_d, c) = ctx(Os::Linux);
-        // A folder named like the app directly in $HOME's protected set: Documents/Downloads
-        // are generic names, and a symlink is skipped.
         let target = mk(&c.env.home, "real-target");
         fs::create_dir_all(&c.env.config_dir).unwrap();
         #[cfg(unix)]
@@ -786,7 +765,6 @@ mod tests {
 
     #[test]
     fn remove_verified_still_applies_safe_deleter_to_allowed_paths() {
-        // Even if a (buggy) scan returned a protected path, SafeDeleter refuses it.
         let (_d, c) = ctx(Os::Linux);
         let docs = c.env.home.join("Documents");
         fs::create_dir_all(&docs).unwrap();

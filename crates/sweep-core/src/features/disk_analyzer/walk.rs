@@ -1,6 +1,4 @@
-//! Filesystem helpers shared by the disk analyzer, the duplicate finder and the wiper:
-//! file identity (hard links), device ids, hidden / system flags and the directories a
-//! whole-disk walk must never enter.
+// Filesystem helpers shared by the disk analyzer, the duplicate finder and the wiper
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,18 +6,14 @@ use std::path::{Path, PathBuf};
 use crate::ctx::{Env, Os};
 use crate::safety::{is_within, normalize};
 
-/// `(device, inode)` on Unix; `(volume serial, file index)` on Windows.
 pub type FileId = (u64, u64);
 
-/// Identity of an open file plus how many directory entries point at it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileIdentity {
     pub id: FileId,
     pub nlink: u64,
 }
 
-/// Identity from already-fetched metadata (free on Unix; `None` on Windows, where the
-/// caller falls back to [`file_identity`]).
 pub fn identity_from_meta(meta: &fs::Metadata) -> Option<FileIdentity> {
     #[cfg(unix)]
     {
@@ -36,7 +30,6 @@ pub fn identity_from_meta(meta: &fs::Metadata) -> Option<FileIdentity> {
     }
 }
 
-/// Identity of `path` (a regular file). On Windows this opens the file once.
 pub fn file_identity(path: &Path, meta: &fs::Metadata) -> Option<FileIdentity> {
     if let Some(i) = identity_from_meta(meta) {
         return Some(i);
@@ -55,7 +48,6 @@ pub fn file_identity(path: &Path, meta: &fs::Metadata) -> Option<FileIdentity> {
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
             .open(path)
             .ok()?;
-        // SAFETY: `info` is plain data and `f` outlives the call.
         let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
         let ok = unsafe { GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) };
         if ok == 0 {
@@ -74,7 +66,6 @@ pub fn file_identity(path: &Path, meta: &fs::Metadata) -> Option<FileIdentity> {
     }
 }
 
-/// Device id of the filesystem holding `meta`'s file (Unix only).
 pub fn dev_of(meta: &fs::Metadata) -> Option<u64> {
     #[cfg(unix)]
     {
@@ -88,9 +79,6 @@ pub fn dev_of(meta: &fs::Metadata) -> Option<u64> {
     }
 }
 
-/// May a walk that started on device `root_dev` descend into a directory on `dir_dev`?
-/// When either is unknown (Windows) the answer is yes; Windows mount points are
-/// reparse points, which walks never follow.
 pub fn same_filesystem(root_dev: Option<u64>, dir_dev: Option<u64>) -> bool {
     match (root_dev, dir_dev) {
         (Some(a), Some(b)) => a == b,
@@ -98,7 +86,6 @@ pub fn same_filesystem(root_dev: Option<u64>, dir_dev: Option<u64>) -> bool {
     }
 }
 
-/// Modification time as Unix seconds (0 when unknown).
 pub fn mtime_secs(meta: &fs::Metadata) -> i64 {
     match meta.modified() {
         Ok(t) => match t.duration_since(std::time::UNIX_EPOCH) {
@@ -109,8 +96,6 @@ pub fn mtime_secs(meta: &fs::Metadata) -> i64 {
     }
 }
 
-/// Hidden: dot-name on Unix, the hidden attribute on Windows, `UF_HIDDEN` or a dot-name
-/// on macOS.
 pub fn is_hidden(name: &std::ffi::OsStr, meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -134,8 +119,6 @@ pub fn is_hidden(name: &std::ffi::OsStr, meta: &fs::Metadata) -> bool {
     }
 }
 
-/// The Windows "system" file attribute (always false elsewhere; there the OS trees are
-/// recognised by path, see `Protected::in_system_tree`).
 pub fn has_system_attr(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -149,8 +132,6 @@ pub fn has_system_attr(meta: &fs::Metadata) -> bool {
     }
 }
 
-/// Directories a whole-disk walk never enters: pseudo filesystems whose "files" have
-/// meaningless sizes (`/proc/kcore` reports 128 TB).
 pub struct SkipDirs {
     dirs: Vec<PathBuf>,
 }
@@ -167,14 +148,11 @@ impl SkipDirs {
         }
     }
 
-    /// Is `path` one of the skipped directories, or inside one?
     pub fn contains(&self, path: &Path) -> bool {
         self.dirs.iter().any(|d| is_within(path, d))
     }
 }
 
-/// Rate limiter for progress events shared by worker threads: `ready()` is true for at
-/// most one caller per `every_ms` interval.
 pub struct Throttle {
     start: std::time::Instant,
     last_ms: std::sync::atomic::AtomicU64,
@@ -202,7 +180,6 @@ impl Throttle {
     }
 }
 
-/// Lexically normalized absolute path, or an error message.
 pub fn require_absolute(raw: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(raw);
     if !p.is_absolute() {

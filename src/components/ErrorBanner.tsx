@@ -1,3 +1,4 @@
+// Error banner component.
 import { Info, TriangleAlert } from 'lucide-react';
 import type { ApiCallError } from '../lib/transport';
 
@@ -9,8 +10,6 @@ interface Props {
 export function ErrorBanner({ error, onRetry }: Props) {
   if (!error) return null;
   const code = 'code' in error ? String((error as ApiCallError).code) : undefined;
-  // Unsupported means "not possible on this machine" (missing tool, other OS): information,
-  // not a failure, so it gets a neutral notice instead of the red alert.
   if (code === 'Unsupported') {
     return (
       <div
@@ -27,7 +26,6 @@ export function ErrorBanner({ error, onRetry }: Props) {
     );
   }
   const unreachable = code === 'Unreachable';
-  // Nothing on the page can work without the backend, so a reload is the natural retry.
   const retry = onRetry ?? (unreachable ? () => window.location.reload() : undefined);
   return (
     <div

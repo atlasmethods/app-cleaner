@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::smart_cleaning` (serde camelCase). */
+// Mirrors `sweep_core::features::smart_cleaning` (serde camelCase).
 import type { SmartSettings } from './settings';
 
 export const SMART_CLEANING_METHODS = [
@@ -23,7 +23,6 @@ export interface CheckResult {
 export interface AgentStatus {
   running: boolean;
   pid?: number;
-  /** RFC 3339 */
   since?: string;
   lastCheck?: string;
   lastJunkBytes?: number;

@@ -1,3 +1,4 @@
+// Add a settings section: create a component in ./settings and list it here.
 import type { ComponentType } from 'react';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { useSettings } from '../hooks/useSettings';
@@ -12,7 +13,6 @@ import { SmartCleaningSection } from './settings/SmartCleaningSection';
 import { StartupSection } from './settings/StartupSection';
 import type { SectionProps } from './settings/types';
 
-/** Add a settings section: create a component in ./settings and list it here. */
 const SECTIONS: { id: string; Component: ComponentType<SectionProps> }[] = [
   { id: 'appearance', Component: AppearanceSection },
   { id: 'cleaning', Component: CleaningSection },

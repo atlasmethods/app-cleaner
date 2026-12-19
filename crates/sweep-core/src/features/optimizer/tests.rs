@@ -1,4 +1,4 @@
-//! Optimizer tests: grouping, sleep / wake exactness, enforce, platform stop commands.
+// Optimizer tests: grouping, sleep / wake exactness, enforce, platform stop commands.
 
 use serde_json::{json, Value};
 use std::fs;
@@ -103,8 +103,6 @@ fn state_json(f: &Fx) -> Value {
         .unwrap()
 }
 
-// ---------------------------------------------------------------- analyze
-
 #[test]
 fn analyze_groups_processes_and_startup_items_per_app() {
     let mut procs = slack_procs();
@@ -147,7 +145,6 @@ fn analyze_groups_processes_and_startup_items_per_app() {
     assert_eq!(ff["name"], "Firefox");
     assert_eq!(ff["icon"], "firefox");
     assert_eq!(ff["startupIds"], json!([]));
-    // never listed: shells, the session, ourselves, other users' processes
     assert_eq!(app_ids(&v).len(), 2, "{:?}", app_ids(&v));
     assert_eq!(v["totals"]["apps"], 2);
     assert_eq!(v["totals"]["runningApps"], 2);
@@ -221,8 +218,6 @@ fn flatpak_and_generic_launchers_do_not_merge_unrelated_apps() {
     assert_eq!(app_ids(&v).len(), 3, "{:?}", app_ids(&v));
 }
 
-// ---------------------------------------------------------------- sleep / wake
-
 #[test]
 fn sleep_disables_startup_stops_processes_and_records_it() {
     let f = fx(Os::Linux, slack_procs(), true);
@@ -255,7 +250,6 @@ fn sleep_disables_startup_stops_processes_and_records_it() {
 fn wake_restores_exactly_what_sleep_changed() {
     let f = fx(Os::Linux, slack_procs(), true);
     let one = autostart(&f, "slack.desktop", SLACK);
-    // A second entry of the same app that the user had disabled long before.
     let two_text =
         "[Desktop Entry]\nName=Slack (tray)\nExec=/opt/Slack/slack --tray\nHidden=true\n";
     let two = autostart(&f, "slack-tray.desktop", two_text);
@@ -291,7 +285,6 @@ fn wake_restores_exactly_what_sleep_changed() {
         "stays disabled"
     );
     assert_eq!(state_json(&f)["sleeping"], json!({}));
-    // waking something that is not asleep is reported, not fatal
     let r = call(&f, "optimizer.wake", json!({"appIds": ["slack"]})).unwrap();
     assert_eq!(r["results"][0]["ok"], false);
 }
@@ -367,7 +360,6 @@ fn processes_that_ignore_the_request_are_reported_never_killed() {
     assert_eq!(res["stillRunning"], 3);
     assert_eq!(res["stoppedProcesses"], 0);
     assert!(res["note"].as_str().unwrap().contains("did not quit"));
-    // only graceful requests were made: one per process
     assert_eq!(f.procs.exit_requests().len(), 3);
     assert_eq!(f.procs.list().len(), 3, "processes are still there");
 }
@@ -382,7 +374,6 @@ fn a_pid_that_now_belongs_to_another_process_is_not_signalled() {
     autostart(&f, "slack.desktop", SLACK);
     let a = analyze(&f.ctx, &job()).unwrap();
     let app = a.apps.iter().find(|x| x.id == "slack").unwrap().clone();
-    // A different process source in which pid 100 is now "vim".
     let other = Arc::new(FakeProcesses::with_details(
         vec![proc(100, "vim", "/usr/bin/vim", 10)],
         true,
@@ -393,8 +384,6 @@ fn a_pid_that_now_belongs_to_another_process_is_not_signalled() {
     assert!(other.exit_requests().is_empty());
 }
 
-// ---------------------------------------------------------------- enforce
-
 #[test]
 fn enforce_redisables_reenabled_and_new_entries_and_never_touches_processes() {
     let f = fx(Os::Linux, slack_procs(), true);
@@ -402,8 +391,6 @@ fn enforce_redisables_reenabled_and_new_entries_and_never_touches_processes() {
     call(&f, "optimizer.sleep", json!({"appIds": ["slack"]})).unwrap();
     assert_eq!(f.procs.exit_requests().len(), 3);
 
-    // The user launched Slack again by hand: new processes, and Slack rewrote its autostart
-    // file without the Hidden line and dropped a second entry.
     let relaunched = Arc::new(FakeProcesses::with_details(slack_procs(), true));
     let ctx = f.ctx.clone().with_procs(relaunched.clone());
     write(&path, SLACK);
@@ -431,7 +418,6 @@ fn enforce_redisables_reenabled_and_new_entries_and_never_touches_processes() {
         "user-launched processes keep running"
     );
 
-    // Both are now recorded, so wake restores both.
     crate::api::dispatch(&ctx, "optimizer.wake", json!({"appIds": ["slack"]}), &job()).unwrap();
     assert!(!fs::read_to_string(&path).unwrap().contains("Hidden"));
     assert!(
@@ -440,7 +426,6 @@ fn enforce_redisables_reenabled_and_new_entries_and_never_touches_processes() {
             .contains("Hidden")
     );
 
-    // Nothing asleep: nothing to do.
     let r = crate::api::dispatch(&ctx, "optimizer.enforce", json!({}), &job()).unwrap();
     assert_eq!(r["changed"], json!([]));
 }
@@ -459,8 +444,6 @@ fn enforce_leaves_correctly_disabled_and_unrelated_entries_alone() {
     assert_eq!(r["changed"], json!([]));
     assert!(!fs::read_to_string(other).unwrap().contains("Hidden"));
 }
-
-// ---------------------------------------------------------------- platforms
 
 #[test]
 fn windows_uses_taskkill_without_force() {
@@ -581,8 +564,6 @@ fn macos_launch_agent_sleep_does_not_bootout() {
     assert!(verbs.contains(&"disable".to_string()));
     assert!(!verbs.contains(&"bootout".to_string()), "{verbs:?}");
 }
-
-// ---------------------------------------------------------------- state file
 
 #[test]
 fn a_damaged_state_file_is_reported_and_never_silently_reset() {

@@ -1,8 +1,4 @@
-/**
- * Startup manager, Performance (sleep mode) and Browser Plugins against a throwaway machine:
- * real files under a temp HOME, fake `systemctl` / `crontab` executables, a scripted process
- * list. Runs at 380 and 320 px.
- */
+// Startup manager, Performance (sleep mode) and Browser Plugins against a throwaway machine
 import { test as base, expect, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -20,7 +16,6 @@ const test = base.extend<Fixtures>({
   errors: async ({ page }, use) => {
     const errors: string[] = [];
     page.on('console', (msg) => {
-      // Failed API calls are expected in the error-path tests and logged by the browser as resource errors.
       if (msg.type() === 'error' && !/status of (4|5)\d\d/.test(msg.text())) errors.push(`console.error: ${msg.text()}`);
     });
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
@@ -67,8 +62,6 @@ const BLUEMAN = '[Desktop Entry]\nType=Application\nName=Blueman Applet\nExec=bl
 const POLKIT = '[Desktop Entry]\nName=PolicyKit Agent\nExec=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1\n';
 const CRON = '# my jobs\n*/5 * * * * /usr/bin/true\n@reboot /home/u/bin/sync.sh --quiet\n@daily /bin/echo hi\n';
 
-// ---------------------------------------------------------------- Startup
-
 function startupSetup(m: StartupMachine): void {
   write(path.join(m.autostartDir, 'slack.desktop'), SLACK);
   write(m.sys('/etc/xdg/autostart/blueman.desktop'), BLUEMAN);
@@ -87,7 +80,6 @@ test.describe('Startup', () => {
     await expect(page.getByTestId('startup-row-xdg:system:blueman.desktop')).toBeVisible();
     await expect(page.getByTestId('startup-row-systemd:user:syncthing.service')).toBeVisible();
     await expect(page.getByTestId('startup-row-systemd:system:myapp.service')).toBeVisible();
-    // critical ones hidden by default
     await expect(page.getByTestId('startup-row-systemd:system:dbus.service')).toHaveCount(0);
     await expect(page.getByTestId('startup-row-xdg:system:polkit-gnome-authentication-agent-1.desktop')).toHaveCount(0);
     await expect(page.getByTestId('chip-autostart')).toBeVisible();
@@ -132,7 +124,6 @@ test.describe('Startup', () => {
     await open(page, m, { tool: 'startup', page: 'page-startup' });
     const sw = page.getByTestId('startup-toggle-xdg:system:blueman.desktop');
     await sw.click();
-    // machine-wide: confirmed first
     await expect(page.getByTestId('confirm-sheet')).toContainText('Turn off Blueman Applet?');
     await fits(page);
     await page.getByTestId('confirm-sheet-confirm').click();
@@ -199,7 +190,6 @@ test.describe('Startup', () => {
     expect(backups).toHaveLength(1);
     const manifest = JSON.parse(readFileSync(path.join(m.dataDir, 'backups', backups[0]!, 'manifest.json'), 'utf8'));
     expect(manifest.kind).toBe('startup');
-    // restore over the API, then the item is back
     const res = await fetch(`${m.server.origin}/api/call`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Sweep-Token': m.server.token },
@@ -209,8 +199,6 @@ test.describe('Startup', () => {
     expect(readFileSync(file, 'utf8')).toBe(SLACK);
   });
 });
-
-// ---------------------------------------------------------------- Performance
 
 const SLACK_PROCS = 'slack|/opt/Slack/slack|300|3,slack|/opt/Slack/slack|120|1,bash|/usr/bin/bash|5|0,gnome-shell|/usr/bin/gnome-shell|400|2';
 
@@ -229,7 +217,6 @@ test.describe('Performance', () => {
     await expect(page.getByTestId('perf-summary-memory')).toHaveText('420 MB');
     await expect(page.getByTestId('perf-row-slack')).toContainText('420 MB');
     await expect(page.getByTestId('perf-explain')).toContainText('Wake puts its startup items back');
-    // session / shell processes are not listed
     await expect(page.getByTestId('perf-name')).toHaveText(['Slack']);
     await fits(page);
 
@@ -238,7 +225,6 @@ test.describe('Performance', () => {
     await fits(page);
     await page.getByTestId('confirm-sheet-confirm').click();
     await expect(page.getByTestId('perf-sleeping-slack')).toBeVisible();
-    // The e2e server sees a fixed process list and cannot signal anything: it says so.
     await expect(page.getByTestId('perf-note')).toContainText('still running');
     const main = readFileSync(path.join(m.autostartDir, 'slack.desktop'), 'utf8');
     expect(main).toBe(`${SLACK}Hidden=true\n`);
@@ -251,7 +237,6 @@ test.describe('Performance', () => {
     await expect(page.getByTestId('perf-note')).toContainText('1 app woken');
     await expect(page.getByTestId('perf-sleeping')).toHaveCount(0);
     expect(readFileSync(path.join(m.autostartDir, 'slack.desktop'), 'utf8')).toBe(SLACK);
-    // the entry the user had disabled before stays disabled
     expect(readFileSync(path.join(m.autostartDir, 'slack-tray.desktop'), 'utf8')).toContain('Hidden=true');
   });
 
@@ -280,7 +265,7 @@ test.describe('Performance', () => {
     await page.getByTestId('perf-sleep-slack').click();
     await page.getByTestId('confirm-sheet-confirm').click();
     await expect(page.getByTestId('perf-sleeping-slack')).toBeVisible();
-    write(path.join(m.autostartDir, 'slack.desktop'), SLACK); // the app re-registered itself
+    write(path.join(m.autostartDir, 'slack.desktop'), SLACK);
     const res = await fetch(`${m.server.origin}/api/call`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Sweep-Token': m.server.token },
@@ -290,8 +275,6 @@ test.describe('Performance', () => {
     expect(readFileSync(path.join(m.autostartDir, 'slack.desktop'), 'utf8')).toContain('Hidden=true');
   });
 });
-
-// ---------------------------------------------------------------- Browser plugins
 
 const EXT_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const EXT_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -399,8 +382,6 @@ test.describe('Browser Plugins', () => {
     await fits(page);
   });
 });
-
-// ---------------------------------------------------------------- Undo and System Restore
 
 const UBO = 'ubo@example.net';
 
@@ -515,7 +496,6 @@ test.describe('Restoring removed items', () => {
     expect(db.addons[0].active).toBe(true);
     await fits(page);
 
-    // back on the Browser Plugins page it is listed again
     await open(page, m, { tool: 'plugins', page: 'page-plugins' });
     await expect(page.getByTestId(`plugin-row-${id}`)).toContainText('uBlock Origin');
   });
@@ -524,7 +504,6 @@ test.describe('Restoring removed items', () => {
     let profile = '';
     const m = await boot(
       (mm) => {
-        // A profile whose add-on was removed earlier, with the backup that removal left behind.
         profile = firefoxSetup(mm).profile;
         const dbPath = path.join(profile, 'extensions.json');
         const saved = readFileSync(dbPath, 'utf8');

@@ -1,3 +1,4 @@
+// Appearance section of the Settings page.
 import { Monitor, Moon, Sun, type LucideIcon } from 'lucide-react';
 import type { Theme } from '../../api/settings';
 import { Card } from '../../components/Card';
@@ -15,11 +16,11 @@ const THEMES: { id: Theme; label: string; icon: LucideIcon }[] = [
 
 export function AppearanceSection({ settings, patch }: SectionProps) {
   const choose = (theme: Theme) => {
-    applyTheme(theme); // immediate; the server copy makes it survive restarts
+    applyTheme(theme);
     void patch({ theme });
   };
   const chooseCompact = (compactMode: boolean) => {
-    setCompactMode(compactMode); // immediate; the server copy makes it survive restarts
+    setCompactMode(compactMode);
     void patch({ compactMode });
   };
   return (

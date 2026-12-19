@@ -1,4 +1,4 @@
-//! Execution context: where the filesystem roots are and how commands run.
+// Execution context: where the filesystem roots are and how commands run.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
@@ -27,22 +27,14 @@ impl Os {
     }
 }
 
-/// Filesystem environment. Every system-wide path must be resolved through
-/// [`Env::sys_path`] so tests (and `CLEARSWEEP_ROOT`) can redirect it safely.
 #[derive(Debug, Clone)]
 pub struct Env {
-    /// `/` normally; prefix for ALL system-wide paths (`/tmp`, `/var/cache`, `/etc`...).
     pub root: PathBuf,
     pub home: PathBuf,
     pub config_dir: PathBuf,
     pub cache_dir: PathBuf,
-    /// The OS per-user data dir (`dirs::data_dir`): `~/.local/share`, `%APPDATA%`,
-    /// `~/Library/Application Support`. Not to be confused with [`Env::data_dir`].
     pub user_data_dir: PathBuf,
-    /// The OS per-user *local* data dir (`dirs::data_local_dir`): `~/.local/share`,
-    /// `%LOCALAPPDATA%`, `~/Library/Application Support`.
     pub data_local_dir: PathBuf,
-    /// ClearSweep's own app data: settings.json, backups, history.
     pub data_dir: PathBuf,
     pub temp_dir: PathBuf,
     pub os: Os,
@@ -58,8 +50,6 @@ fn default_root() -> PathBuf {
 }
 
 impl Env {
-    /// Real directories; honors `CLEARSWEEP_ROOT` and `CLEARSWEEP_DATA_DIR`
-    /// (HOME / XDG_* are honored by the `dirs` crate).
     pub fn detect() -> Env {
         let root = std::env::var_os("CLEARSWEEP_ROOT")
             .filter(|v| !v.is_empty())
@@ -85,15 +75,12 @@ impl Env {
             temp_dir: std::env::temp_dir(),
             os: Os::current(),
         };
-        // A redirected root (sandbox / tests) must never make the cleaner look at the
-        // real temp directory.
         if std::env::var_os("CLEARSWEEP_ROOT").is_some_and(|v| !v.is_empty()) {
             env.temp_dir = env.sys_path("/tmp");
         }
         env
     }
 
-    /// Everything under `base` (typically a temp dir). Never touches real user paths.
     pub fn for_test(base: &Path) -> Env {
         let home = base.join("home");
         Env {
@@ -109,9 +96,6 @@ impl Env {
         }
     }
 
-    /// Join an absolute system path under `root`: `sys_path("/var/cache/apt")`.
-    /// Leading separators / drive prefixes are stripped so the result can never
-    /// escape the root by being absolute.
     pub fn sys_path(&self, abs: impl AsRef<Path>) -> PathBuf {
         let mut out = self.root.clone();
         for c in abs.as_ref().components() {
@@ -125,14 +109,11 @@ impl Env {
     }
 }
 
-/// Everything a handler needs: environment paths plus a command runner.
 #[derive(Clone)]
 pub struct Ctx {
     pub env: Env,
     pub runner: Arc<dyn CommandRunner>,
-    /// Running-process source (real system by default; faked in tests).
     pub procs: Arc<dyn ProcessSource>,
-    /// Evidence that a file is still in use (open handles, recent activity); faked in tests.
     pub file_use: Arc<dyn FileUse>,
 }
 
@@ -145,12 +126,10 @@ impl Ctx {
             file_use: Arc::new(SystemFileUse::default()),
         }
     }
-    /// Replace the in-use evidence source (tests).
     pub fn with_file_use(mut self, file_use: Arc<dyn FileUse>) -> Self {
         self.file_use = file_use;
         self
     }
-    /// Replace the process source (tests).
     pub fn with_procs(mut self, procs: Arc<dyn ProcessSource>) -> Self {
         self.procs = procs;
         self
@@ -158,7 +137,6 @@ impl Ctx {
     pub fn system() -> Self {
         Self::new(Env::detect(), Arc::new(SystemRunner))
     }
-    /// Test context rooted in `tempdir`, running commands through `runner`.
     pub fn test(tempdir: &Path, runner: MockRunner) -> Self {
         Self::new(Env::for_test(tempdir), Arc::new(runner))
     }

@@ -1,8 +1,4 @@
-/**
- * Health Check on the Home tab, against the fake machine (real files, browser databases,
- * temp files). Runs at 380 and 320 px. Everything the tests assert about deletion is checked
- * on disk or through the cookie API, never only in the UI.
- */
+// Health Check on the Home tab, against the fake machine (real files, browser databases, temp files).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
@@ -42,7 +38,6 @@ async function fits(page: Page): Promise<void> {
   expect(m.scrollWidth, 'no horizontal scroll').toBeLessThanOrEqual(m.innerWidth);
 }
 
-/** The number in "Health score 72 of 100". */
 async function ringScore(page: Page): Promise<number> {
   const label = (await page.getByTestId('health-ring').getAttribute('aria-label')) ?? '';
   const m = /Health score (\d+) of 100/.exec(label);
@@ -86,15 +81,11 @@ test.describe('health check', () => {
 
     for (const id of ['privacy', 'space', 'speed', 'security']) await expect(app.getByTestId(`cat-${id}`)).toBeVisible();
     await expect(app.locator('[data-testid^="cat-"][data-status]')).toHaveCount(4);
-    // junk from the fixture: non-zero bytes and files
     const space = app.getByTestId('cat-space-summary');
     await expect(space).toHaveText(/^[\d.]+ (KB|MB|GB) of junk in [1-9]\d* files?\.$/);
     await expect(app.getByTestId('cat-space')).toHaveAttribute('data-status', 'warning');
-    // tracking cookies: everything off the keep list, in several browsers
     await expect(app.getByTestId('cat-privacy-summary')).toHaveText(/[1-9]\d* tracking cookies in [2-9] browsers/);
-    // nothing runs at startup on the fake machine
     await expect(app.getByTestId('cat-speed')).toHaveAttribute('data-status', 'good');
-    // no package manager on the fake machine's PATH: unavailable, not an error
     await expect(app.getByTestId('cat-security')).toHaveAttribute('data-status', 'unavailable');
     await expect(app.getByTestId('cat-security-summary')).toContainText('No supported package manager');
     await expect(app.getByTestId('error-banner')).toHaveCount(0);
@@ -104,7 +95,6 @@ test.describe('health check', () => {
     await expect(app.getByTestId('health-status')).toContainText('need');
     await fits(app);
 
-    // the space sheet lists the biggest areas
     await app.getByTestId('cat-space').click();
     await expect(app.getByTestId('health-sheet')).toBeVisible();
     await expect(app.getByTestId('sel-space')).toBeChecked();
@@ -112,13 +102,11 @@ test.describe('health check', () => {
     await fits(app);
     await app.getByTestId('health-sheet-done').click();
 
-    // scanning is read-only
     expect(existsSync(data0)).toBe(true);
     expect(readFileSync(cookies).equals(before)).toBe(true);
     const domains = await cookieDomains(server);
     expect(domains.some((d) => d.domain === 'tracker.example')).toBe(true);
 
-    // the API agrees with what the page shows
     const api = await callApi<Report>(server, 'health.analyze');
     const sp = api.categories.find((c) => c.id === 'space')!;
     expect(sp.metrics.bytes).toBeGreaterThan(0);
@@ -136,7 +124,6 @@ test.describe('health check', () => {
     await expect(app.getByTestId('health-scanned')).toContainText('Last scan');
     await expect(app.getByTestId('health-stale')).toBeVisible();
     await expect(app.getByTestId('btn-scan')).toHaveText('Rescan');
-    // an old result cannot be fixed
     await expect(app.getByTestId('btn-fix-all')).toHaveCount(0);
     await fits(app);
   });
@@ -172,14 +159,12 @@ test.describe('health check', () => {
     await app.getByTestId('btn-fix-all').click();
     const sheet = app.getByTestId('confirm-sheet');
     await expect(sheet).toBeVisible();
-    // exactly the two selected parts are named
     await expect(sheet).toContainText('junk');
     await expect(sheet).toContainText('tracking cookies');
     await expect(sheet).not.toContainText('startup');
     await expect(sheet).not.toContainText('update');
     await expect(sheet).not.toContainText('sleep');
     await fits(app);
-    // nothing is deleted before the user confirms
     expect(existsSync(junk[0]!)).toBe(true);
     await sheet.getByTestId('confirm-sheet-confirm').click();
 
@@ -191,7 +176,6 @@ test.describe('health check', () => {
     await expect(app.getByTestId('done-updates')).toHaveCount(0);
     await fits(app);
 
-    // on disk
     for (const f of junk) expect(existsSync(f), `${f} was junk`).toBe(false);
     for (const f of keep) expect(existsSync(f), `${f} must survive`).toBe(true);
     const after = await cookieDomains(server);
@@ -201,14 +185,12 @@ test.describe('health check', () => {
     expect(kept).toContain('github.com');
     expect(kept).not.toContain('tracker.example');
     expect(kept).not.toContain('notgoogle.com');
-    // the score went up and the categories show the fresh state
     const now = await ringScore(app);
     expect(now).toBeGreaterThan(before);
     await expect(app.getByTestId('health-result-score')).toHaveText(`Score ${before} → ${now}`);
     await expect(app.getByTestId('cat-space')).toHaveAttribute('data-status', 'good');
     await expect(app.getByTestId('cat-privacy')).toHaveAttribute('data-status', 'good');
     await fits(app);
-    // and the new state is what a reload shows
     await app.reload();
     await expect(app.getByRole('img', { name: `Health score ${now} of 100` })).toBeVisible();
   });
@@ -228,13 +210,11 @@ test.describe('health check', () => {
     await expect(app.getByTestId('health-result')).toBeVisible();
     await expect(app.getByTestId('done-privacy')).toHaveCount(0);
     expect(existsSync(cacheFile)).toBe(false);
-    // tracking cookies were not touched
     const domains = await cookieDomains(server);
     expect(domains.some((d) => d.domain === 'tracker.example')).toBe(true);
     await expect(app.getByTestId('cat-privacy')).toHaveAttribute('data-status', 'warning');
     await fits(app);
 
-    // with everything unticked there is nothing to confirm
     await app.getByTestId('cat-privacy').click();
     await app.getByTestId('sel-privacy').uncheck();
     await app.getByTestId('health-sheet-done').click();
@@ -254,7 +234,6 @@ test.describe('health check', () => {
         writeFileSync(path.join(mm.autostartDir, 'slack.desktop'), slackDesktop);
         writeFileSync(path.join(mm.autostartDir, 'other.desktop'), other);
       },
-      // Slack is heavy (300 MB), Chrome is running, "Other Tool" is not running at all.
       { processes: 'chrome,slack|/opt/Slack/slack|300|0' },
     );
     await page.goto(m.server.url);
@@ -265,7 +244,6 @@ test.describe('health check', () => {
     await page.getByTestId('cat-speed').click();
     await expect(page.getByTestId('sel-startup-xdg:user:slack.desktop')).toBeChecked();
     await expect(page.getByTestId('sel-app-slack')).toBeChecked();
-    // "Other Tool" is not running, so it has no measurable impact: not offered
     await expect(page.getByTestId('sel-startup-xdg:user:other.desktop')).toHaveCount(0);
     await fits(page);
     await page.getByTestId('health-sheet-done').click();
@@ -277,18 +255,15 @@ test.describe('health check', () => {
     await sheet.getByTestId('confirm-sheet-confirm').click();
     await expect(page.getByTestId('health-result')).toBeVisible();
 
-    // startup + sleep: Slack's entry is switched off, the other one is untouched
     expect(readFileSync(path.join(m.autostartDir, 'slack.desktop'), 'utf8')).toContain('Hidden=true');
     expect(readFileSync(path.join(m.autostartDir, 'other.desktop'), 'utf8')).toBe(other);
     await expect(page.getByTestId('done-startup')).toContainText('Switched off 1 of 1 startup item');
     await expect(page.getByTestId('done-sleep')).toContainText('Put 1 of 1 app to sleep');
 
-    // Chrome is running: its cookies and cache were left alone and the user is asked
     const chromeData = path.join(m.home, '.config/google-chrome/Default');
     const chromeCache = path.join(m.home, '.cache/google-chrome/Default/Cache/Cache_Data/data_0');
     expect(existsSync(chromeCache)).toBe(true);
     expect(existsSync(path.join(chromeData, 'Network/Cookies'))).toBe(true);
-    // (Slack is "running" too, so its cache is skipped as well)
     await expect(page.getByTestId('confirm-sheet')).toContainText(/Google Chrome, Slack are running/);
     await expect(page.getByTestId('done-privacy')).toContainText('Google Chrome still running');
     await fits(page);
@@ -297,7 +272,6 @@ test.describe('health check', () => {
     await expect(page.getByTestId('btn-close-and-fix')).toBeVisible();
     await expect(page.getByTestId('health-result-title')).toHaveText('Done, with some issues');
     await fits(page);
-    // the browsers that were not running were cleaned
     expect(existsSync(path.join(m.home, '.cache/microsoft-edge/Default/Cache/Cache_Data/data_0'))).toBe(false);
   });
 

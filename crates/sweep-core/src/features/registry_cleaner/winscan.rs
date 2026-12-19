@@ -1,5 +1,4 @@
-//! Windows registry categories. Every scanner is conservative: an entry is only reported when
-//! the file it needs is unambiguously identified and definitely gone (see [`super::cmdline`]).
+// Windows registry categories.
 
 use crate::error::{ApiError, Result};
 use crate::job::Job;
@@ -10,19 +9,14 @@ use super::cmdline::{
 use super::model::{Action, Found, Severity};
 use super::regaccess::{RegValue, RegistryAccess, Root, Stat};
 
-// ---------------------------------------------------------------- helpers
-
-/// Text that can be handed to `reg.exe` unchanged.
 pub fn reg_text_ok(s: &str) -> bool {
     !s.contains(['"', '%']) && !s.chars().any(char::is_control)
 }
 
-/// A value name `reg delete /v` can address safely ("" = the default value).
 pub fn value_name_ok(s: &str) -> bool {
     s.is_empty() || (reg_text_ok(s) && !s.starts_with(['/', '-']))
 }
 
-/// A key path `reg delete` can address safely.
 pub fn key_path_ok(s: &str) -> bool {
     !s.is_empty()
         && reg_text_ok(s)
@@ -128,9 +122,6 @@ const CLASSES_WOW: &str = r"SOFTWARE\Classes\WOW6432Node";
 const CV: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion";
 const CV_WOW: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion";
 
-// ---------------------------------------------------------------- entry point
-
-/// Scan one category (id from [`super::model::WINDOWS_CATEGORIES`]).
 pub fn scan_category(reg: &dyn RegistryAccess, id: &str, job: &Job) -> Result<Vec<Found>> {
     job.check_cancelled()?;
     match id {
@@ -155,8 +146,6 @@ pub fn scan_category(reg: &dyn RegistryAccess, id: &str, job: &Job) -> Result<Ve
     }
 }
 
-// ---------------------------------------------------------------- categories
-
 fn shared_dlls(reg: &dyn RegistryAccess) -> Result<Vec<Found>> {
     let mut out = Vec::new();
     for key in [format!(r"{CV}\SharedDLLs"), format!(r"{CV_WOW}\SharedDLLs")] {
@@ -180,7 +169,6 @@ fn shared_dlls(reg: &dyn RegistryAccess) -> Result<Vec<Found>> {
     Ok(out)
 }
 
-/// Sub-keys of an extension key that carry no information of their own.
 fn only_empty_openwith(reg: &dyn RegistryAccess, root: Root, key: &str, subs: &[String]) -> bool {
     subs.iter().all(|s| {
         let k = join(key, s);
@@ -201,8 +189,6 @@ fn file_extensions(reg: &dyn RegistryAccess, job: &Job) -> Result<Vec<Found>> {
             let key = join(CLASSES, &name);
             let vals = reg.values(root, &key);
             let subs = reg.subkeys(root, &key);
-            // Any value besides the default (Content Type, PerceivedType, ...) means the
-            // extension is doing something.
             if vals.iter().any(|v| !v.name.is_empty()) {
                 continue;
             }
@@ -251,7 +237,6 @@ fn activex(reg: &dyn RegistryAccess, job: &Job) -> Result<Vec<Found>> {
                 let key = join(&base, &clsid);
                 let subs = reg.subkeys(root, &key);
                 let has = |name: &str| subs.iter().any(|s| s.eq_ignore_ascii_case(name));
-                // Redirections and handlers mean the class can still work.
                 if has("TreatAs")
                     || has("AutoTreatAs")
                     || has("AutoConvertTo")
@@ -329,7 +314,6 @@ fn type_libs(reg: &dyn RegistryAccess, job: &Job) -> Result<Vec<Found>> {
                     let vkey = join(&gkey, &ver);
                     let mut targets: Vec<Located> = Vec::new();
                     for lcid in reg.subkeys(root, &vkey) {
-                        // FLAGS and HELPDIR are not locale keys
                         if lcid.eq_ignore_ascii_case("FLAGS")
                             || lcid.eq_ignore_ascii_case("HELPDIR")
                         {
@@ -383,8 +367,6 @@ fn applications(reg: &dyn RegistryAccess, job: &Job) -> Result<Vec<Found>> {
             if verbs.is_empty() {
                 continue;
             }
-            // Every verb must be broken: an `open` that is gone but an `edit` that works
-            // means the entry is still in use.
             let mut first = None;
             let mut all = true;
             for verb in &verbs {
@@ -436,7 +418,6 @@ fn fonts(reg: &dyn RegistryAccess) -> Result<Vec<Found>> {
             } else if data.contains(['\\', '/', ';', ',']) {
                 Located::Unknown
             } else {
-                // a bare file name: installed fonts live in the Fonts folder (or the per-user one)
                 let mut verdicts = vec![locate_path(reg, &format!(r"{fonts_dir}\{data}"))];
                 if let Some(u) = &user_fonts {
                     verdicts.push(locate_path(reg, &format!(r"{u}\{data}")));
@@ -608,7 +589,6 @@ fn obsolete_software(reg: &dyn RegistryAccess, job: &Job) -> Result<Vec<Found>> 
                     continue;
                 }
             }
-            // Every uninstaller the entry names must be gone.
             let uninstallers: Vec<String> = ["UninstallString", "QuietUninstallString"]
                 .iter()
                 .filter_map(|n| str_of(&vals, n))
@@ -630,7 +610,6 @@ fn obsolete_software(reg: &dyn RegistryAccess, job: &Job) -> Result<Vec<Found>> 
             if !all_missing {
                 continue;
             }
-            // ...and so must the install location and the icon file, when there are any.
             if let Some(loc) = str_of(&vals, "InstallLocation") {
                 if !locate_path(reg, &loc).is_missing() {
                     continue;
@@ -716,7 +695,6 @@ fn menu_order(reg: &dyn RegistryAccess) -> Result<Vec<Found>> {
         r"{}\Microsoft\Windows\Start Menu\Programs",
         progdata.trim_end_matches('\\')
     );
-    // Both Start menu folders must be readable, otherwise nothing can be concluded.
     if reg.stat(&user_programs) != Stat::Dir || reg.stat(&common_programs) != Stat::Dir {
         return Ok(out);
     }
@@ -761,7 +739,7 @@ fn mui_cache(reg: &dyn RegistryAccess, job: &Job) -> Result<Vec<Found>> {
         };
         let path = &v.name[..v.name.len() - suffix.len()];
         if path.as_bytes().get(1) != Some(&b':') {
-            continue; // @shell32.dll,-123 resource strings and the like
+            continue;
         }
         if let Located::Missing(p) = locate_path(reg, path) {
             out.extend(del_value(
@@ -826,8 +804,6 @@ fn services(reg: &dyn RegistryAccess, job: &Job) -> Result<Vec<Found>> {
         tick(job, i)?;
         let key = join(base, &svc);
         let vals = reg.values(Root::Hklm, &key);
-        // Drivers (kernel 1, file system 2, adapter 4, recognizer 8) are never touched: only
-        // services that run as their own or a shared process.
         let Some(t) = dword_of(&vals, "Type") else {
             continue;
         };
@@ -838,8 +814,6 @@ fn services(reg: &dyn RegistryAccess, job: &Job) -> Result<Vec<Found>> {
             continue;
         };
         if let Located::Missing(p) = locate_command(reg, &image) {
-            // Anything inside the Windows directory is part of the operating system (optional
-            // features that were removed leave such entries): leave those alone.
             if w.as_ref()
                 .is_some_and(|w| p.to_ascii_lowercase().starts_with(w.as_str()))
             {
@@ -909,8 +883,6 @@ mod tests {
         assert!(scan_category(&w, "shared_dlls", &job).is_err());
     }
 
-    // ---------------- shared dlls
-
     #[test]
     fn shared_dlls() {
         let w = FakeWin::new();
@@ -919,8 +891,8 @@ mod tests {
         let k = r"SOFTWARE\Microsoft\Windows\CurrentVersion\SharedDLLs";
         w.dword(Root::Hklm, k, r"C:\Program Files\Common Files\ok.dll", 2);
         w.dword(Root::Hklm, k, r"C:\Program Files\Common Files\gone.dll", 1);
-        w.dword(Root::Hklm, k, r"C:\Windows\System32\wow.dll", 1); // redirected
-        w.dword(Root::Hklm, k, r"E:\usb\x.dll", 1); // unreadable drive
+        w.dword(Root::Hklm, k, r"C:\Windows\System32\wow.dll", 1);
+        w.dword(Root::Hklm, k, r"E:\usb\x.dll", 1);
         w.dword(Root::Hklm, k, r"%NOPE%\x.dll", 1);
         w.dword(Root::Hklm, k, "", 1);
         w.dword(
@@ -948,36 +920,26 @@ mod tests {
         ));
     }
 
-    // ---------------- file extensions
-
     #[test]
     fn file_extensions() {
         let w = FakeWin::new();
         let c = r"SOFTWARE\Classes";
-        // dangling ProgID -> reported
         w.sz(Root::Hklm, &format!(r"{c}\.abc"), "", "abcfile");
-        // ProgID exists -> fine
         w.sz(Root::Hklm, &format!(r"{c}\.txt"), "", "txtfile");
         w.key(Root::Hklm, &format!(r"{c}\txtfile"));
-        // ProgID exists only in HKCU -> fine
         w.sz(Root::Hklm, &format!(r"{c}\.usr"), "", "usrfile");
         w.key(Root::Hkcu, &format!(r"{c}\usrfile"));
-        // empty key -> reported
         w.key(Root::Hkcu, &format!(r"{c}\.empty"));
-        // MIME-only extension -> left alone
         w.sz(
             Root::Hklm,
             &format!(r"{c}\.mime"),
             "Content Type",
             "text/x-foo",
         );
-        // dangling ProgID but has a shell verb -> left alone
         w.sz(Root::Hklm, &format!(r"{c}\.shl"), "", "missingprog");
         w.key(Root::Hklm, &format!(r"{c}\.shl\shell"));
-        // dangling ProgID with an empty OpenWithProgids -> reported
         w.sz(Root::Hklm, &format!(r"{c}\.owp"), "", "missingprog2");
         w.key(Root::Hklm, &format!(r"{c}\.owp\OpenWithProgids"));
-        // OpenWithProgids with content -> left alone
         w.sz(Root::Hklm, &format!(r"{c}\.owq"), "", "missingprog3");
         w.set(
             Root::Hklm,
@@ -985,7 +947,6 @@ mod tests {
             "x.File",
             RegData::Other,
         );
-        // not extensions
         w.key(Root::Hklm, &format!(r"{c}\notdot"));
         w.key(Root::Hklm, &format!(r"{c}\."));
         let f = scan(&w, "file_extensions");
@@ -1008,8 +969,6 @@ mod tests {
             .unwrap();
         assert!(!empty.issue.needs_admin);
     }
-
-    // ---------------- activex
 
     fn clsid(
         w: &FakeWin,
@@ -1055,7 +1014,7 @@ mod tests {
             G1,
             Some(r"C:\Program Files\Acme\gone.dll"),
             None,
-        ); // reported
+        );
         clsid(
             &w,
             Root::Hklm,
@@ -1063,8 +1022,7 @@ mod tests {
             G2,
             Some(r"C:\Program Files\Acme\ok.dll"),
             None,
-        ); // fine
-           // one server present, the other gone -> fine
+        );
         clsid(
             &w,
             Root::Hklm,
@@ -1073,7 +1031,6 @@ mod tests {
             Some(r"C:\Program Files\Acme\gone.dll"),
             Some(r"C:\Program Files\Acme\ok.exe"),
         );
-        // both gone -> reported
         clsid(
             &w,
             Root::Hklm,
@@ -1082,7 +1039,6 @@ mod tests {
             Some(r"C:\Program Files\Acme\gone.dll"),
             Some(r#""C:\Program Files\Acme\gone.exe" /Embedding"#),
         );
-        // quoted args + env var
         clsid(
             &w,
             Root::Hkcu,
@@ -1090,10 +1046,8 @@ mod tests {
             G5,
             None,
             Some(r#""%ProgramFiles%\Acme\gone.exe" -Embedding"#),
-        ); // reported (HKCU)
-           // empty default (Win11 classic menu trick) -> fine
+        );
         clsid(&w, Root::Hkcu, base, G6, Some(""), None);
-        // bare .NET shim resolved from system32
         w.file(r"C:\Windows\System32\mscoree.dll");
         clsid(
             &w,
@@ -1103,7 +1057,6 @@ mod tests {
             Some("mscoree.dll"),
             None,
         );
-        // WOW6432 view + redirect
         w.file(r"C:\Windows\SysWOW64\wow.dll");
         clsid(
             &w,
@@ -1120,8 +1073,7 @@ mod tests {
             "{99999999-9999-9999-9999-999999999999}",
             Some(r"C:\Windows\System32\gone32.dll"),
             None,
-        ); // reported
-           // TreatAs redirect -> fine even though the server is gone
+        );
         clsid(
             &w,
             Root::Hklm,
@@ -1134,7 +1086,6 @@ mod tests {
             Root::Hklm,
             &format!(r"{base}\{{AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}}\TreatAs"),
         );
-        // not a guid
         clsid(&w, Root::Hklm, base, "NotAGuid", Some(r"C:\gone.dll"), None);
         let f = scan(&w, "activex");
         let mut locs: Vec<_> = f.iter().map(|x| x.issue.location.clone()).collect();
@@ -1151,8 +1102,6 @@ mod tests {
         );
         assert!(f[0].issue.description.contains("Friendly Thing"));
     }
-
-    // ---------------- type libs
 
     fn typelib(w: &FakeWin, root: Root, guid: &str, ver: &str, lcid: &str, plat: &str, path: &str) {
         w.sz(
@@ -1176,7 +1125,7 @@ mod tests {
             "0",
             "win32",
             r"C:\Program Files\Acme\gone.tlb",
-        ); // reported
+        );
         typelib(
             &w,
             Root::Hklm,
@@ -1185,7 +1134,7 @@ mod tests {
             "0",
             "win32",
             r"C:\Program Files\Acme\ok.tlb",
-        ); // fine
+        );
         typelib(
             &w,
             Root::Hklm,
@@ -1194,7 +1143,7 @@ mod tests {
             "409",
             "win32",
             r"C:\Program Files\Acme\ok.dll\2",
-        ); // resource index, fine
+        );
         typelib(
             &w,
             Root::Hklm,
@@ -1203,8 +1152,7 @@ mod tests {
             "0",
             "win32",
             r"C:\Program Files\Acme\gone.dll\3",
-        ); // reported
-           // win32 gone but win64 present -> fine
+        );
         typelib(
             &w,
             Root::Hklm,
@@ -1223,7 +1171,6 @@ mod tests {
             "win64",
             r"C:\Program Files\Acme\ok.tlb",
         );
-        // two locales, one present -> fine
         typelib(
             &w,
             Root::Hkcu,
@@ -1242,14 +1189,12 @@ mod tests {
             "win32",
             r"C:\Program Files\Acme\ok.tlb",
         );
-        // FLAGS / HELPDIR are not locales
         w.sz(
             Root::Hklm,
             &format!(r"SOFTWARE\Classes\TypeLib\{G1}\1.0\HELPDIR"),
             "",
             r"C:\gone",
         );
-        // second version of G1 is fine and stays
         typelib(
             &w,
             Root::Hklm,
@@ -1259,7 +1204,6 @@ mod tests {
             "win32",
             r"C:\Program Files\Acme\ok.tlb",
         );
-        // missing default -> unknown -> not reported
         w.key(
             Root::Hklm,
             &format!(r"SOFTWARE\Classes\TypeLib\{G2}\9.9\0\win32"),
@@ -1275,8 +1219,6 @@ mod tests {
             ]
         );
     }
-
-    // ---------------- applications
 
     #[test]
     fn applications() {
@@ -1295,7 +1237,6 @@ mod tests {
             "",
             r#""C:\Program Files\Acme\ok.exe" "%1""#,
         );
-        // open gone, edit works -> keep
         w.sz(
             Root::Hkcu,
             &format!(r"{b}\mixed.exe\shell\open\command"),
@@ -1308,9 +1249,7 @@ mod tests {
             "",
             r#""C:\Program Files\Acme\ok.exe" "%1""#,
         );
-        // no shell verbs -> keep
         w.key(Root::Hkcu, &format!(r"{b}\noshell.exe"));
-        // command is just %1 -> unknown
         w.sz(
             Root::Hkcu,
             &format!(r"{b}\weird.exe\shell\open\command"),
@@ -1325,8 +1264,6 @@ mod tests {
         );
     }
 
-    // ---------------- fonts
-
     #[test]
     fn fonts() {
         let w = FakeWin::new();
@@ -1335,22 +1272,22 @@ mod tests {
         w.file(r"C:\Custom\abs.ttf");
         let k = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts";
         w.sz(Root::Hklm, k, "Arial (TrueType)", "arial.ttf");
-        w.sz(Root::Hklm, k, "Gone (TrueType)", "gone.ttf"); // reported
-        w.sz(Root::Hklm, k, "Mine (TrueType)", "mine.ttf"); // per-user folder
+        w.sz(Root::Hklm, k, "Gone (TrueType)", "gone.ttf");
+        w.sz(Root::Hklm, k, "Mine (TrueType)", "mine.ttf");
         w.sz(Root::Hklm, k, "Abs (TrueType)", r"C:\Custom\abs.ttf");
         w.sz(
             Root::Hklm,
             k,
             "AbsGone (TrueType)",
             r"C:\Custom\absgone.ttf",
-        ); // reported
+        );
         w.sz(
             Root::Hkcu,
             k,
             "UserGone (TrueType)",
             r"C:\Users\Bob\AppData\Local\Microsoft\Windows\Fonts\ug.ttf",
-        ); // reported
-        w.sz(Root::Hklm, k, "Odd", "sub\\dir.ttf"); // ambiguous
+        );
+        w.sz(Root::Hklm, k, "Odd", "sub\\dir.ttf");
         w.sz(Root::Hklm, k, "Empty", "");
         w.sz(Root::Hklm, k, "Net", r"\\srv\share\f.ttf");
         w.expand(
@@ -1364,7 +1301,7 @@ mod tests {
             k,
             "EnvGone (TrueType)",
             r"%SystemRoot%\Fonts\envgone.ttf",
-        ); // reported
+        );
         let f = scan(&w, "fonts");
         let mut vals: Vec<_> = f.iter().map(|x| x.issue.value.clone().unwrap()).collect();
         vals.sort();
@@ -1378,8 +1315,6 @@ mod tests {
             ]
         );
     }
-
-    // ---------------- app paths
 
     #[test]
     fn app_paths() {
@@ -1397,13 +1332,13 @@ mod tests {
             &format!(r"{b}\gone.exe"),
             "",
             r#""C:\Program Files\Acme\gone.exe""#,
-        ); // reported
+        );
         w.sz(
             Root::Hkcu,
             &format!(r"{b}\ugone.exe"),
             "",
             r"C:\Program Files\Acme\ugone.exe",
-        ); // reported
+        );
         w.sz(
             Root::Hklm,
             &format!(r"{b}\onlypath.exe"),
@@ -1416,16 +1351,14 @@ mod tests {
             r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\w.exe",
             "",
             r"C:\Program Files (x86)\Acme\w.exe",
-        ); // reported
-        w.sz(Root::Hklm, &format!(r"{b}\bare.exe"), "", "notthere.exe"); // bare: unknown
+        );
+        w.sz(Root::Hklm, &format!(r"{b}\bare.exe"), "", "notthere.exe");
         let f = scan(&w, "app_paths");
         assert_eq!(f.len(), 3, "{:?}", descs(&f));
         assert!(f
             .iter()
             .all(|x| matches!(x.action, Action::RegDeleteKey { .. })));
     }
-
-    // ---------------- help files
 
     #[test]
     fn help_files() {
@@ -1443,7 +1376,7 @@ mod tests {
             r"SOFTWARE\Microsoft\Windows\HTML Help",
             "gone.chm",
             r"C:\Program Files\Acme\",
-        ); // reported
+        );
         w.sz(
             Root::Hklm,
             r"SOFTWARE\Microsoft\Windows\Help",
@@ -1455,26 +1388,24 @@ mod tests {
             r"SOFTWARE\Microsoft\Windows\Help",
             "gone.hlp",
             r"C:\Program Files\Acme",
-        ); // reported
+        );
         w.sz(
             Root::Hklm,
             r"SOFTWARE\Microsoft\Windows\Help",
             "x.hlp",
             r"C:\Program Files\Acme\gone2.hlp",
-        ); // data is the file: reported
+        );
         w.sz(
             Root::Hklm,
             r"SOFTWARE\Microsoft\Windows\Help",
             "y.hlp",
             r"E:\usb",
-        ); // removable: unknown
+        );
         let f = scan(&w, "help_files");
         let mut v: Vec<_> = f.iter().map(|x| x.issue.value.clone().unwrap()).collect();
         v.sort();
         assert_eq!(v, ["gone.chm", "gone.hlp", "x.hlp"]);
     }
-
-    // ---------------- installer folders
 
     #[test]
     fn installer_folders() {
@@ -1482,14 +1413,12 @@ mod tests {
         w.dir(r"C:\Program Files\Acme");
         let k = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders";
         w.sz(Root::Hklm, k, r"C:\Program Files\Acme\", "");
-        w.sz(Root::Hklm, k, r"C:\Program Files\Gone\", ""); // reported
+        w.sz(Root::Hklm, k, r"C:\Program Files\Gone\", "");
         w.sz(Root::Hklm, k, "TARGETDIR", "");
         let f = scan(&w, "installer");
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].issue.value.as_deref(), Some(r"C:\Program Files\Gone\"));
     }
-
-    // ---------------- obsolete software
 
     fn uninstall(w: &FakeWin, root: Root, base: &str, key: &str, name: &str, us: &str) {
         let k = format!(r"{base}\{key}");
@@ -1511,7 +1440,7 @@ mod tests {
             "Gone",
             "Gone App",
             r#""C:\Program Files\Gone\unins000.exe" /SILENT"#,
-        ); // reported
+        );
         uninstall(
             &w,
             Root::Hklm,
@@ -1519,8 +1448,7 @@ mod tests {
             "Acme",
             "Acme",
             r#""C:\Program Files\Acme\unins000.exe""#,
-        ); // installed
-           // uninstaller gone but install location exists -> keep
+        );
         uninstall(
             &w,
             Root::Hklm,
@@ -1535,7 +1463,6 @@ mod tests {
             "InstallLocation",
             r"C:\Program Files\Acme",
         );
-        // uninstaller gone, install location gone too -> reported
         uninstall(
             &w,
             Root::Hklm,
@@ -1550,7 +1477,6 @@ mod tests {
             "InstallLocation",
             r"C:\Program Files\Nope",
         );
-        // display icon still exists -> keep
         uninstall(
             &w,
             Root::Hklm,
@@ -1565,7 +1491,6 @@ mod tests {
             "DisplayIcon",
             r"C:\Program Files\Acme\acme.exe,0",
         );
-        // MSI product: msiexec exists -> keep
         uninstall(
             &w,
             Root::Hklm,
@@ -1574,7 +1499,6 @@ mod tests {
             "Office",
             "MsiExec.exe /X{90160000-008C-0000-0000-0000000FF1CE}",
         );
-        // WindowsInstaller flag with a gone uninstaller -> still skipped
         uninstall(
             &w,
             Root::Hklm,
@@ -1589,7 +1513,6 @@ mod tests {
             "WindowsInstaller",
             1,
         );
-        // update / system component / child
         uninstall(&w, Root::Hklm, b, "KB1", "Update", r"C:\gone\kb.exe");
         w.sz(
             Root::Hklm,
@@ -1606,7 +1529,6 @@ mod tests {
             "ParentKeyName",
             "Parent",
         );
-        // no display name / no uninstaller
         w.sz(
             Root::Hklm,
             &format!(r"{b}\NoName"),
@@ -1619,7 +1541,6 @@ mod tests {
             "DisplayName",
             "No uninstall string",
         );
-        // ClickOnce style
         uninstall(
             &w,
             Root::Hkcu,
@@ -1629,9 +1550,7 @@ mod tests {
             "rundll32.exe dfshim.dll,ShArpMaintain App.application",
         );
         w.file(r"C:\Windows\System32\dfshim.dll");
-        // unresolvable variable -> unknown
         uninstall(&w, Root::Hkcu, b, "Var", "Var App", r"%NOPE%\u.exe");
-        // both uninstall strings: quiet one still exists -> keep
         uninstall(&w, Root::Hkcu, b, "Quiet", "Quiet App", r"C:\gone\u.exe");
         w.sz(
             Root::Hkcu,

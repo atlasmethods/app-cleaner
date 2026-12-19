@@ -1,3 +1,4 @@
+// Cleaning section of the Settings page.
 import { useState } from 'react';
 import type { CloseBrowsers, Passes } from '../../api/settings';
 import { Card } from '../../components/Card';

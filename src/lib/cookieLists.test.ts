@@ -1,3 +1,4 @@
+// Tests for cookie list rules.
 import { describe, expect, it } from 'vitest';
 import type { CookieDomain } from '../api/cookies';
 import {

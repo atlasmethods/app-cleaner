@@ -1,20 +1,15 @@
+// Not available component.
 import { Info } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 interface Props {
   title: string;
-  /** Explanation from the backend. */
   detail?: string;
-  /** Commands or steps that would make the feature available. */
   hints?: string[];
   icon?: LucideIcon;
   testId?: string;
 }
 
-/**
- * A neutral "this does not work on this machine" state (missing system tool, other OS). It is
- * information, not a failure, so it uses no error colours and no alert role.
- */
 export function NotAvailable({ title, detail, hints, icon: Icon = Info, testId = 'not-available' }: Props) {
   return (
     <div

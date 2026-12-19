@@ -1,19 +1,4 @@
-//! Disk analyzer: break down disk usage by file type, drill into folders and delete
-//! files found that way.
-//!
-//! Methods (all JSON, camelCase):
-//! - `disk_analyzer.list_drives` -> `[{name, mount, fs, total, available, removable}]`
-//! - `disk_analyzer.scan { paths, categories? }` -> `{scanId, roots, totals, totalFiles,
-//!   totalBytes, stored, truncated, errors: {count, samples}, durationMs}`
-//! - `disk_analyzer.files { scanId, category?, folder?, sort, offset, limit }` -> paged list
-//! - `disk_analyzer.tree { scanId, path? }` -> one folder level with subtree sizes
-//! - `disk_analyzer.delete { scanId, paths }` -> per-path results (only files that are in
-//!   that scan's results, only when unchanged since, through `SafeDeleter`)
-//! - `disk_analyzer.open_folder { path }` -> reveal in the file manager
-//!
-//! Scans stay in memory (the last three, least recently used evicted) so the client can
-//! page through them. Each keeps totals for *every* file but only the
-//! [`scan::MAX_STORED_FILES`] biggest files individually.
+// Disk analyzer: break down disk usage by file type, drill into folders and delete files found that way.
 
 pub mod cache;
 pub mod category;
@@ -42,7 +27,6 @@ use cache::ScanStore;
 use category::Category;
 use scan::{FileEntry, ScanData, ScanOptions, NO_PARENT};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "disk_analyzer.list_drives",
     "disk_analyzer.scan",
@@ -61,7 +45,6 @@ pub fn register(r: &mut Registry) {
     r.add("disk_analyzer.open_folder", open_folder);
 }
 
-/// Most scans kept in memory at once.
 pub const MAX_SCANS: usize = 3;
 static SCANS: ScanStore<ScanData> = ScanStore::new(MAX_SCANS);
 
@@ -75,13 +58,9 @@ fn lock(s: &Mutex<ScanData>) -> std::sync::MutexGuard<'_, ScanData> {
     s.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-// ---------------------------------------------------------------- list_drives
-
 fn list_drives(ctx: &Ctx, _params: Value, _job: &Job) -> Result<Value> {
     Ok(serde_json::to_value(drives::list_volumes(ctx))?)
 }
-
-// ---------------------------------------------------------------- scan
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -120,7 +99,6 @@ fn summary_json(data: &ScanData) -> Value {
     })
 }
 
-/// Validate and canonicalize the scan roots; drops roots nested inside another root.
 fn resolve_roots(ctx: &Ctx, raw: &[String]) -> Result<Vec<PathBuf>> {
     if raw.is_empty() {
         return Err(ApiError::invalid_params("`paths` is empty"));
@@ -145,7 +123,6 @@ fn resolve_roots(ctx: &Ctx, raw: &[String]) -> Result<Vec<PathBuf>> {
         }
         roots.push(canon);
     }
-    // Shortest first, then drop everything inside an earlier root (and exact repeats).
     roots.sort_by_key(|r| r.components().count());
     let mut out: Vec<PathBuf> = Vec::new();
     for r in roots {
@@ -175,8 +152,6 @@ fn scan_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     Ok(summary)
 }
 
-// ---------------------------------------------------------------- files
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FilesParams {
@@ -193,12 +168,9 @@ struct FilesParams {
 #[derive(Debug, Deserialize, Default, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum SortKey {
-    /// Biggest first.
     #[default]
     Size,
-    /// A to Z, case-insensitive.
     Name,
-    /// Newest first.
     Modified,
 }
 
@@ -242,7 +214,7 @@ fn files(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     let total = sel.len();
     let total_bytes: u64 = sel.iter().map(|e| e.bytes).sum();
     match p.sort {
-        SortKey::Size => {} // the scan keeps its files biggest first
+        SortKey::Size => {}
         SortKey::Name => sel.sort_by(|a, b| {
             file_name(a)
                 .to_lowercase()
@@ -271,8 +243,6 @@ fn files(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     }))
 }
 
-// ---------------------------------------------------------------- tree
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TreeParams {
@@ -297,7 +267,6 @@ fn tree(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
         })
     };
 
-    // Virtual top level of a multi-root scan.
     if p.path.is_none() && data.roots.len() > 1 {
         let mut kids: Vec<(u64, Value)> = data
             .root_nodes
@@ -365,7 +334,7 @@ fn tree(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     let is_root = n.parent == NO_PARENT;
     let can_go_up = !is_root || data.roots.len() > 1;
     let parent: Value = if is_root {
-        Value::Null // the virtual top level (call `tree` without a path)
+        Value::Null
     } else {
         json!(node_path.parent().map(|p| p.to_string_lossy().into_owned()))
     };
@@ -382,8 +351,6 @@ fn tree(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
         "children": children,
     }))
 }
-
-// ---------------------------------------------------------------- delete
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -402,7 +369,6 @@ pub struct DeleteResult {
     pub bytes: u64,
 }
 
-/// Why `entry` may not be deleted right now, if it may not.
 fn precheck(safety: &Safety, entry: &FileEntry) -> std::result::Result<(), String> {
     let path = Path::new(&*entry.path);
     if safety.protected.in_system_tree(path) {
@@ -441,7 +407,7 @@ fn delete(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
 
     for (i, raw) in p.paths.iter().enumerate() {
         if !seen.insert(raw.as_str()) {
-            continue; // repeated in the request
+            continue;
         }
         let fail = |msg: &str| DeleteResult {
             path: raw.clone(),
@@ -468,8 +434,6 @@ fn delete(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
             continue;
         }
         let deleter = deleters.entry(entry.root).or_insert_with(|| {
-            // The scanned root is the allowed base; it may itself be a protected
-            // folder (a drive, the home directory), each file is still vetted.
             SafeDeleter::for_selection(safety.clone(), &data.roots[entry.root as usize])
                 .map(|d| match secure {
                     Some(passes) => d.with_secure(passes),
@@ -496,7 +460,6 @@ fn delete(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
                 });
             }
             Err(e) if e.is_not_found() => {
-                // Already gone: forget it, but do not claim we freed anything.
                 removed.insert(entry.path.clone());
                 results.push(DeleteResult {
                     path: raw.clone(),
@@ -521,8 +484,6 @@ fn delete(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     }))
 }
 
-// ---------------------------------------------------------------- open_folder
-
 #[derive(Debug, Deserialize)]
 struct OpenParams {
     path: String,
@@ -541,7 +502,6 @@ fn open_folder(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     let arg = path.to_string_lossy().into_owned();
     let (program, args, ignore_status, opened): (&str, Vec<String>, bool, PathBuf) =
         match ctx.env.os {
-            // Never open the file itself: that would run it.
             Os::Linux => {
                 let target = if is_dir {
                     path.clone()
@@ -557,7 +517,6 @@ fn open_folder(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
             }
             Os::MacOs if is_dir => ("open", vec![arg], false, path.clone()),
             Os::MacOs => ("open", vec!["-R".into(), arg], false, path.clone()),
-            // explorer.exe reports failure (exit code 1) even when it worked.
             Os::Windows if is_dir => ("explorer", vec![arg], true, path.clone()),
             Os::Windows => (
                 "explorer",

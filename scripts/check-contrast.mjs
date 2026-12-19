@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 // WCAG contrast check for the design tokens in src/index.css (both themes).
-//   node scripts/check-contrast.mjs        -> prints a table, exits 1 when a pair fails
-// Text pairs must reach 4.5:1; non-text pairs (focus ring, selected borders) 3:1.
-// Translucent fills such as `bg-danger/10` are composited over the surface they sit on.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +12,6 @@ export function parseHex(hex) {
   return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
 }
 
-/** Composite `fg` (rgb) at `alpha` over `bg` (rgb). */
 export function over(fg, alpha, bg) {
   return fg.map((c, i) => Math.round(c * alpha + bg[i] * (1 - alpha)));
 }
@@ -33,7 +29,6 @@ export function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** `{ light: {bg: '#..'}, dark: {...} }` from the token blocks of index.css. */
 export function parseThemes(css) {
   const block = (selector) => {
     const i = css.indexOf(selector);
@@ -51,10 +46,9 @@ export function parseThemes(css) {
   };
 }
 
-const T = 4.5; // text
-const N = 3; // non-text
+const T = 4.5;
+const N = 3;
 
-/** [foreground, background, minimum, description]; a background of `token/alpha@surface` is composited. */
 export const PAIRS = [
   ['fg', 'bg', T, 'body text on page'],
   ['fg', 'surface', T, 'body text on card'],

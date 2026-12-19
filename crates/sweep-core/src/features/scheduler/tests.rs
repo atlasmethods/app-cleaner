@@ -1,5 +1,4 @@
-//! Scheduler: generated text (every OS format), OS sync command sequences, validation, the
-//! API round trip and the missed-run catch-up.
+// Scheduler: generated text (every OS format), OS sync command sequences, validation, the API round trip and the missed-run catch-up.
 
 use super::gen::*;
 use super::model::*;
@@ -33,8 +32,6 @@ fn sched(freq: Frequency, time: &str, weekdays: &[u8], dom: u8) -> Schedule {
         last_result: None,
     }
 }
-
-// ---------------------------------------------------------------- systemd text
 
 #[test]
 fn on_calendar_for_every_frequency() {
@@ -113,12 +110,9 @@ fn systemd_unit_escapes_hostile_paths_and_names() {
         svc.contains("ExecStart=\"/opt/My \\\"App\\\" $$HOME/clearsweep\" \"clean\""),
         "{svc}"
     );
-    // The newline in the name cannot start a new directive.
     assert_eq!(svc.matches("\nExecStart=").count(), 1, "{svc}");
     assert!(svc.contains("Description=ClearSweep scheduled clean (50%% clean ExecStart=/bin/evil)"));
 }
-
-// ---------------------------------------------------------------- cron text
 
 #[test]
 fn cron_lines_for_every_frequency() {
@@ -137,7 +131,6 @@ fn cron_lines_for_every_frequency() {
             sched(Frequency::Weekly, "03:00", &[1, 3], 1),
             format!("0 3 * * 1,3 {cmd} {tag}"),
         ),
-        // cron counts Sunday as 0.
         (
             sched(Frequency::Weekly, "07:05", &[7, 1], 1),
             format!("5 7 * * 0,1 {cmd} {tag}"),
@@ -177,21 +170,17 @@ fn cron_upsert_preserves_every_other_line_exactly() {
     let line = cron_line(&sched(Frequency::Daily, "03:00", &[], 1), EXE).unwrap();
     let added = cron_upsert(&text, ID, Some(&line));
     assert_eq!(added, format!("{text}{line}\n"));
-    // Idempotent.
     assert_eq!(cron_upsert(&added, ID, Some(&line)), added);
-    // Replaced in place, not moved.
     let moved = format!("{}\n# tail\n", added.trim_end());
     let line2 = cron_line(&sched(Frequency::Daily, "04:00", &[], 1), EXE).unwrap();
     let replaced = cron_upsert(&moved, ID, Some(&line2));
     assert_eq!(replaced, format!("{text}{line2}\n# tail\n"));
-    // Removal restores the original text byte for byte.
     assert_eq!(cron_upsert(&added, ID, None), text);
     assert_eq!(
         cron_upsert(&text, ID, None),
         text,
         "removing a missing schedule changes nothing"
     );
-    // Another schedule's line, even with a lookalike id, is never touched.
     assert!(cron_upsert(&added, ID, None).contains(&other));
 }
 
@@ -199,28 +188,22 @@ fn cron_upsert_preserves_every_other_line_exactly() {
 fn cron_upsert_edge_cases() {
     let line = "0 3 * * * x # clearsweep-schedule:0123456789abcdef";
     assert_eq!(cron_upsert("", ID, Some(line)), format!("{line}\n"));
-    // A crontab that does not end with a newline gets one before ours.
     assert_eq!(
         cron_upsert("@daily a", ID, Some(line)),
         format!("@daily a\n{line}\n")
     );
-    // Duplicated tagged lines collapse into one.
     let dup = format!("{line}\nkeep\n{line}\n");
     assert_eq!(cron_upsert(&dup, ID, Some(line)), format!("{line}\nkeep\n"));
     assert_eq!(cron_upsert(&dup, ID, None), "keep\n");
-    // The tag must be a whole token at the end of the line.
     let near = "0 3 * * * x#clearsweep-schedule:0123456789abcdef\n0 3 * * * y # clearsweep-schedule:0123456789abcdeff\n";
     assert_eq!(cron_upsert(near, ID, None), near);
     assert!(!cron_has(near, ID));
     assert!(cron_has(&dup, ID));
-    // CRLF line endings survive on other lines.
     assert_eq!(
         cron_upsert("a\r\nb\r\n", ID, Some(line)),
         format!("a\r\nb\r\n{line}\n")
     );
 }
-
-// ---------------------------------------------------------------- schtasks
 
 fn args(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
@@ -280,8 +263,6 @@ fn schtasks_arguments_for_every_frequency() {
     );
 }
 
-// ---------------------------------------------------------------- launchd
-
 #[test]
 fn launchd_plists_for_every_frequency() {
     let parse = |s: &Schedule| -> plist::Dictionary {
@@ -327,7 +308,6 @@ fn launchd_plists_for_every_frequency() {
     assert_eq!((int(cal, "Hour"), int(cal, "Minute")), (Some(3), Some(30)));
     assert!(cal.get("Weekday").is_none() && cal.get("Day").is_none());
 
-    // Weekly: one dict per weekday.
     let d = parse(&sched(Frequency::Weekly, "03:00", &[1, 3, 7], 1));
     let arr = d.get("StartCalendarInterval").unwrap().as_array().unwrap();
     let days: Vec<i64> = arr
@@ -370,8 +350,6 @@ fn login_desktop_entry_runs_the_scheduled_clean() {
     );
 }
 
-// ---------------------------------------------------------------- validation
-
 fn known() -> Vec<String> {
     vec!["chrome.cache".to_string(), "temp.files".to_string()]
 }
@@ -393,7 +371,6 @@ fn validation_accepts_and_normalises() {
     assert_eq!(s.action.rules, Some(vec!["chrome.cache".to_string()]));
     assert!(check(sched(Frequency::Daily, "00:00", &[], 28), &[]).is_ok());
     assert!(check(sched(Frequency::Daily, "23:59", &[], 1), &[]).is_ok());
-    // Weekdays are only required for weekly schedules.
     assert!(check(sched(Frequency::Monthly, "03:00", &[], 5), &[]).is_ok());
 }
 
@@ -433,7 +410,6 @@ fn validation_errors() {
     other.id = "fedcba9876543210".into();
     other.name = "NIGHTLY".into();
     bad(s.clone(), &[other.clone()], "already a schedule named");
-    // Renaming a schedule to its own name is fine.
     other.id = ID.into();
     assert!(check(s.clone(), &[other]).is_ok());
     s.action.rules = Some(vec![]);
@@ -460,8 +436,6 @@ fn ids_are_strict() {
     }
 }
 
-// ---------------------------------------------------------------- previous due
-
 fn lt(y: i32, mo: u8, d: u8, h: u8, mi: u8) -> LocalTime {
     LocalTime::new(y, mo, d, h, mi)
 }
@@ -477,7 +451,6 @@ fn due(s: &Schedule, now: LocalTime) -> Option<LocalTime> {
 
 #[test]
 fn previous_due_times() {
-    // 2024-01-03 is a Wednesday.
     let daily = sched(Frequency::Daily, "03:00", &[], 1);
     assert_eq!(
         due(&daily, lt(2024, 1, 3, 9, 0)),
@@ -511,7 +484,7 @@ fn previous_due_times() {
         Some(lt(2023, 12, 31, 23, 20))
     );
 
-    let weekly = sched(Frequency::Weekly, "03:00", &[1, 3], 1); // Mon, Wed
+    let weekly = sched(Frequency::Weekly, "03:00", &[1, 3], 1);
     assert_eq!(
         due(&weekly, lt(2024, 1, 3, 9, 0)),
         Some(lt(2024, 1, 3, 3, 0))
@@ -560,8 +533,6 @@ fn previous_due_times() {
     );
 }
 
-// ---------------------------------------------------------------- sync (command sequences)
-
 struct Bed {
     _tmp: tempfile::TempDir,
     fx: Fixture,
@@ -598,7 +569,6 @@ fn backend_detection_on_linux() {
     let be = sync::detect(&b.ctx);
     assert_eq!((be.kind, be.available), (sync::BackendKind::Systemd, true));
 
-    // systemctl exists but there is no user manager (container, ssh without a session).
     let b = bed(Os::Linux, &["systemctl", "crontab"]);
     b.sys.state.lock().unwrap().systemd_user = false;
     let be = sync::detect(&b.ctx);
@@ -660,7 +630,6 @@ fn systemd_install_update_disable_remove() {
         .unwrap()
         .contains("OnCalendar=*-*-* 03:00:00"));
 
-    // Same schedule again: no restart. A changed time restarts the running timer.
     b.sys.clear_calls();
     sync::sync(&b.ctx, exe(), &s).unwrap();
     assert!(!b.sys.calls().iter().any(|c| c.contains("restart")));
@@ -676,7 +645,6 @@ fn systemd_install_update_disable_remove() {
         .unwrap()
         .contains("*-*-* 04:15:00"));
 
-    // Disabled: files stay, the timer is switched off.
     b.sys.clear_calls();
     s.enabled = false;
     sync::sync(&b.ctx, exe(), &s).unwrap();
@@ -690,7 +658,6 @@ fn systemd_install_update_disable_remove() {
     );
     assert!(timer.exists() && service.exists());
 
-    // Removal deletes everything and reloads.
     b.sys.clear_calls();
     let warnings = sync::remove(&b.ctx, ID);
     assert!(warnings.is_empty(), "{warnings:?}");
@@ -702,7 +669,6 @@ fn systemd_install_update_disable_remove() {
             "--user daemon-reload".to_string()
         ]
     );
-    // Removing again does nothing (and runs nothing systemd-related).
     b.sys.clear_calls();
     assert!(sync::remove(&b.ctx, ID).is_empty());
     assert!(b.sys.calls_of("systemctl").is_empty());
@@ -742,7 +708,6 @@ fn cron_fallback_install_update_disable_remove() {
     assert_eq!(b.sys.calls_of("crontab")[0], "-l");
     assert!(!unit_dir(&b).exists(), "no systemd files with cron");
 
-    // Update: replaced in place.
     s.time = "05:30".into();
     sync::sync(&b.ctx, exe(), &s).unwrap();
     assert_eq!(
@@ -750,22 +715,18 @@ fn cron_fallback_install_update_disable_remove() {
         format!("{existing}{}\n", cron_line(&s, EXE).unwrap())
     );
 
-    // Unchanged: crontab is not rewritten.
     b.sys.clear_calls();
     sync::sync(&b.ctx, exe(), &s).unwrap();
     assert_eq!(b.sys.calls_of("crontab"), ["-l"]);
 
-    // Disabled: the line goes, everything else stays.
     s.enabled = false;
     sync::sync(&b.ctx, exe(), &s).unwrap();
     assert_eq!(b.sys.crontab().unwrap(), existing);
 
-    // Enabled again, then removed.
     s.enabled = true;
     sync::sync(&b.ctx, exe(), &s).unwrap();
     assert!(sync::remove(&b.ctx, ID).is_empty());
     assert_eq!(b.sys.crontab().unwrap(), existing);
-    // No temp crontab files are left behind.
     let tmpdir = b.ctx.env.data_dir.join("tmp");
     if tmpdir.exists() {
         assert_eq!(std::fs::read_dir(tmpdir).unwrap().count(), 0);
@@ -776,14 +737,13 @@ fn cron_fallback_install_update_disable_remove() {
 fn cron_starts_from_an_empty_crontab_and_never_overwrites_an_unreadable_one() {
     let b = bed(Os::Linux, &["crontab"]);
     let s = sched(Frequency::Daily, "03:00", &[], 1);
-    b.sys.set_crontab(None); // "no crontab for user"
+    b.sys.set_crontab(None);
     sync::sync(&b.ctx, exe(), &s).unwrap();
     assert_eq!(
         b.sys.crontab().unwrap(),
         format!("{}\n", cron_line(&s, EXE).unwrap())
     );
 
-    // `crontab -l` failing for any other reason must abort: rewriting would drop the user's jobs.
     let b = bed(Os::Linux, &["crontab"]);
     b.sys.set_crontab(Some("0 0 * * * precious\n"));
     b.sys.fail("crontab -l", 1, "crontab: permission denied");
@@ -794,7 +754,6 @@ fn cron_starts_from_an_empty_crontab_and_never_overwrites_an_unreadable_one() {
         e.message
     );
     assert_eq!(b.sys.crontab().unwrap(), "0 0 * * * precious\n");
-    // A rejected new crontab is an error too.
     let b = bed(Os::Linux, &["crontab"]);
     b.sys.fail("crontab /", 1, "bad minute");
     assert!(sync::sync(&b.ctx, exe(), &s).is_err());
@@ -843,7 +802,6 @@ fn without_a_backend_nothing_is_installed_but_removal_still_cleans() {
 fn remove_cleans_artifacts_of_every_backend() {
     let b = bed(Os::Linux, &["systemctl", "crontab"]);
     let s = sched(Frequency::Daily, "03:00", &[], 1);
-    // Files from an earlier systemd install, a cron line and a login entry all exist.
     sync::sync(&b.ctx, exe(), &s).unwrap();
     let line = cron_line(&s, EXE).unwrap();
     b.sys.set_crontab(Some(&format!("keep\n{line}\n")));
@@ -858,7 +816,6 @@ fn remove_cleans_artifacts_of_every_backend() {
         .config_dir
         .join(format!("autostart/clearsweep-schedule-{ID}.desktop"))
         .exists());
-    // A hostile id never reaches a path or command.
     b.sys.clear_calls();
     assert!(sync::remove(&b.ctx, "../../x").is_empty());
     assert!(b.sys.calls().is_empty());
@@ -868,8 +825,6 @@ fn remove_cleans_artifacts_of_every_backend() {
 fn windows_task_lifecycle() {
     let b = bed(Os::Windows, &["schtasks", "reg"]);
     let exe = Path::new(r"C:\Program Files\ClearSweep\clearsweep.exe");
-    // check_exe wants an absolute path: on this host a drive path is not, so test through
-    // the generator plus the sync with an absolute host path.
     let host_exe = Path::new(EXE);
     let mut s = sched(Frequency::Weekly, "03:00", &[1, 3], 1);
     sync::sync(&b.ctx, host_exe, &s).unwrap();
@@ -909,7 +864,6 @@ fn windows_task_lifecycle() {
             ),
         ]
     );
-    // Deleting a task that does not exist is not an error.
     b.sys.fail(
         "schtasks /delete",
         1,
@@ -933,7 +887,6 @@ fn windows_logon_task_falls_back_to_the_run_key() {
             r#"reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v ClearSweepSchedule-{ID} /t REG_SZ /d "{EXE}" clean --auto --source scheduled --schedule {ID} /f"#
         )
     );
-    // Removal deletes the Run value too when it exists.
     b.sys.clear_calls();
     assert!(sync::remove(&b.ctx, ID).is_empty());
     let calls = b.sys.calls();
@@ -946,12 +899,10 @@ fn windows_logon_task_falls_back_to_the_run_key() {
         )
     );
 
-    // A refusal for a non-logon schedule is a real error.
     let b = bed(Os::Windows, &["schtasks", "reg"]);
     b.sys
         .fail("schtasks /create", 1, "ERROR: Access is denied.");
     assert!(sync::sync(&b.ctx, exe(), &sched(Frequency::Daily, "03:00", &[], 1)).is_err());
-    // Both refused: the message says so.
     let b = bed(Os::Windows, &["schtasks", "reg"]);
     b.sys
         .fail("schtasks /create", 1, "ERROR: Access is denied.");
@@ -980,7 +931,6 @@ fn macos_plist_lifecycle() {
             format!("launchctl bootstrap gui/501 {}", plist_path.display()),
         ]
     );
-    // Disabled: unloaded and the plist removed.
     b.sys.clear_calls();
     s.enabled = false;
     sync::sync(&b.ctx, exe(), &s).unwrap();
@@ -992,7 +942,6 @@ fn macos_plist_lifecycle() {
             format!("launchctl bootout gui/501/app.clearsweep.schedule.{ID}")
         ]
     );
-    // Remove after enabling.
     s.enabled = true;
     sync::sync(&b.ctx, exe(), &s).unwrap();
     b.sys.clear_calls();
@@ -1002,7 +951,6 @@ fn macos_plist_lifecycle() {
         b.sys.calls().last().unwrap(),
         &format!("launchctl bootout gui/501/app.clearsweep.schedule.{ID}")
     );
-    // A failing bootstrap is an error.
     let b = bed(Os::MacOs, &["launchctl", "id"]);
     b.sys.fail(
         "launchctl bootstrap",
@@ -1012,8 +960,6 @@ fn macos_plist_lifecycle() {
     let e = sync::sync(&b.ctx, exe(), &s).unwrap_err();
     assert!(e.message.contains("Input/output error"), "{}", e.message);
 }
-
-// ---------------------------------------------------------------- API
 
 fn api(b: &Bed, method: &str, p: serde_json::Value) -> Result<serde_json::Value> {
     dispatch(&b.ctx, method, p, &Job::detached())
@@ -1046,7 +992,6 @@ fn add_list_update_toggle_remove_round_trip() {
     assert!(v["createdAt"].as_str().unwrap().ends_with('Z'));
     assert!(v.get("lastRun").is_none());
 
-    // Persisted, listed, and the OS job exists.
     let list = api(&b, "scheduler.list", json!({})).unwrap();
     assert_eq!(list.as_array().unwrap().len(), 1);
     let file: serde_json::Value =
@@ -1064,7 +1009,6 @@ fn add_list_update_toggle_remove_round_trip() {
     );
     assert!(service.contains("\"scheduled\""));
 
-    // Update re-syncs.
     let u = api(
         &b,
         "scheduler.update",
@@ -1078,7 +1022,6 @@ fn add_list_update_toggle_remove_round_trip() {
         .unwrap()
         .contains("OnCalendar=*-*-* 04:30:00"));
 
-    // Disable / enable.
     let d = api(
         &b,
         "scheduler.set_enabled",
@@ -1103,7 +1046,6 @@ fn add_list_update_toggle_remove_round_trip() {
             || b.sys.calls().last().unwrap().contains("enable --now")
     );
 
-    // Remove.
     let r = api(&b, "scheduler.remove", json!({"id": id})).unwrap();
     assert_eq!(r, json!({"removed": true, "warnings": []}));
     assert!(api(&b, "scheduler.list", json!({}))
@@ -1161,7 +1103,6 @@ fn api_validation_errors_leave_no_trace() {
         before
     );
     assert!(b.sys.calls().is_empty(), "{:?}", b.sys.calls());
-    // Updates: unknown id, read-only fields, bad values.
     assert_eq!(
         api(&b, "scheduler.update", json!({"id": ID}))
             .unwrap_err()
@@ -1286,7 +1227,6 @@ fn a_damaged_store_is_reported_not_overwritten() {
     )
     .is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not json");
-    // An entry with an unsafe id is refused too.
     std::fs::write(
         &path,
         r#"[{"id":"../evil","name":"x","frequency":"daily","createdAt":"2024-01-01T00:00:00Z"}]"#,
@@ -1296,7 +1236,6 @@ fn a_damaged_store_is_reported_not_overwritten() {
         .unwrap_err()
         .message
         .contains("invalid id"));
-    // Older / hand-written entries with missing optional fields load with defaults.
     std::fs::write(
         &path,
         format!(
@@ -1307,7 +1246,6 @@ fn a_damaged_store_is_reported_not_overwritten() {
     let v = api(&b, "scheduler.list", json!({})).unwrap();
     assert_eq!(v[0]["time"], "03:00");
     assert_eq!(v[0]["enabled"], true);
-    // An empty file is an empty list.
     std::fs::write(&path, "").unwrap();
     assert!(api(&b, "scheduler.list", json!({}))
         .unwrap()
@@ -1335,8 +1273,6 @@ fn the_number_of_schedules_is_capped() {
     .is_err());
 }
 
-// ---------------------------------------------------------------- running
-
 fn chrome_bed() -> (Bed, std::path::PathBuf, std::path::PathBuf) {
     let b = linux_bed();
     let p = b.fx.populate_chromium(Chromium::Chrome, "Default");
@@ -1358,10 +1294,8 @@ fn run_now_cleans_records_last_run_and_uses_the_scheduled_source() {
     assert_eq!(s["lastResult"]["ok"], true);
     assert_eq!(s["lastResult"]["totalFiles"], 5);
     assert_eq!(s["lastResult"]["totalBytes"], 100 * 1024 + 4096);
-    // Persisted.
     let list = api(&b, "scheduler.list", json!({})).unwrap();
     assert_eq!(list[0]["lastResult"]["totalFiles"], 5);
-    // History says "scheduled".
     let h = history::list(&b.ctx, Some(1));
     assert_eq!(h[0].source, Source::Scheduled);
     assert_eq!(h[0].rule_ids, ["chrome.cache"]);
@@ -1406,7 +1340,6 @@ fn run_now_without_rules_uses_the_enabled_selection() {
 #[test]
 fn a_failing_run_is_recorded() {
     let (b, _, _) = chrome_bed();
-    // Hand-edit a schedule that names a rule that does not exist (a rule removed by an update).
     let path = b.ctx.env.data_dir.join("schedules.json");
     std::fs::create_dir_all(&b.ctx.env.data_dir).unwrap();
     std::fs::write(
@@ -1444,8 +1377,6 @@ fn os_launched_runs_refuse_a_disabled_schedule() {
     );
 }
 
-// ---------------------------------------------------------------- catch-up
-
 struct Clk {
     ms: AtomicU64,
     local: LocalTime,
@@ -1460,7 +1391,6 @@ impl Clock for Clk {
     }
 }
 
-/// 2024-01-03 (Wednesday) 09:00 local, which the tests treat as 09:00 UTC too.
 fn clock_0900() -> Clk {
     Clk {
         ms: AtomicU64::new(1_704_272_400_000),
@@ -1496,7 +1426,6 @@ fn catch_up_runs_a_missed_daily_clean_once() {
     assert!(!cache.exists());
     let list = load(&b.ctx).unwrap();
     assert!(list[0].last_run.is_some());
-    // The run is recorded, so it is not repeated.
     assert!(catch(&b, &clk).is_empty());
 }
 
@@ -1609,6 +1538,5 @@ fn catch_up_records_failures_without_crashing() {
     let ran = catch(&b, &clock_0900());
     assert_eq!(ran.len(), 1);
     assert!(ran[0].1.as_ref().unwrap_err().contains("gone.rule"));
-    // Recorded as a run, so it is not retried every minute.
     assert!(catch(&b, &clock_0900()).is_empty());
 }

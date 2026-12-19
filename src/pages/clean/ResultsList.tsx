@@ -1,3 +1,4 @@
+// Results list for the clean page.
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { AnalyzeItem } from '../../api/cleaner';
 import { Card } from '../../components/Card';
@@ -12,7 +13,6 @@ interface Props {
   totalRows: number;
 }
 
-/** Analysis results; the caller passes them already sorted and filtered. */
 export function ResultsList({ items, expanded, onToggle, totalBytes, totalFiles, totalRows }: Props) {
   if (items.length === 0) {
     return (

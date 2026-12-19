@@ -1,3 +1,4 @@
+// Tests for SettingsPage.
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -27,7 +28,6 @@ const defaults: Settings = {
   language: 'en',
 };
 
-/** A tiny in-memory settings server implementing merge-patch for the fields the UI touches. */
 let server: Settings;
 function mergeInto(target: Record<string, unknown>, patch: Record<string, unknown>) {
   for (const [k, v] of Object.entries(patch)) {

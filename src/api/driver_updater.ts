@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::driver_updater` (serde camelCase). */
+// Mirrors `sweep_core::features::driver_updater` (serde camelCase).
 export const DRIVER_UPDATER_METHODS = [
   'driver_updater.scan',
   'driver_updater.backup',

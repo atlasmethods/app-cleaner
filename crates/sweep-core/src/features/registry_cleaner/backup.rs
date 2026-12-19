@@ -1,14 +1,4 @@
-//! Backups made before anything is changed, and their restore.
-//!
-//! Layout under `<data>/backups/`:
-//!
-//! ```text
-//! registry-<unix ts>[-n]/   manifest.json + 000.reg, 001.reg, ... (one `reg export` per key)
-//! config-<unix ts>[-n]/     manifest.json + files/000, files/001, ... (byte copies)
-//! ```
-//!
-//! The manifest is written last, after every copy / export succeeded; a folder without a
-//! manifest is an aborted attempt and is ignored (and cleaned up by the code that made it).
+// Backups made before anything is changed, and their restore.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -54,12 +44,10 @@ impl From<&Issue> for ManifestIssue {
     }
 }
 
-/// One exported registry key (`file` is relative to the backup folder).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyEntry {
     pub file: String,
-    /// `HKLM\SOFTWARE\...`
     pub key: String,
 }
 
@@ -67,17 +55,14 @@ pub struct KeyEntry {
 #[serde(rename_all = "camelCase")]
 pub struct FileEntry {
     pub original_path: String,
-    /// `file` or `symlink`
     pub kind: String,
     pub mode: u32,
-    /// Copy inside the backup folder (`files/000`), for regular files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stored: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_target: Option<String>,
     #[serde(default)]
     pub size_bytes: u64,
-    /// Outside the home directory: put back with administrator rights.
     #[serde(default)]
     pub system: bool,
 }
@@ -136,13 +121,10 @@ pub fn backups_dir(ctx: &Ctx) -> PathBuf {
     ctx.env.data_dir.join("backups")
 }
 
-// ---------------------------------------------------------------- names
-
 fn digits(s: &str) -> bool {
     !s.is_empty() && s.len() <= 12 && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// `registry-1700000000` / `config-1700000000-2`.
 pub fn valid_backup_id(id: &str) -> bool {
     let Some(rest) = id
         .strip_prefix("registry-")
@@ -155,18 +137,13 @@ pub fn valid_backup_id(id: &str) -> bool {
     first.is_some_and(digits) && second.is_none_or(digits) && third.is_none()
 }
 
-/// Every name in the backups folder that ClearSweep creates, and what it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackupKind {
     Registry,
     Config,
-    /// `uninstall-<ts>.reg` (a single exported Uninstall key)
     UninstallEntry,
-    /// `drivers-<ts>/` (exported driver packages)
     Drivers,
-    /// `startup-<ts>/`: a removed startup item (`startup.remove`).
     Startup,
-    /// `plugins-<ts>/`: a browser add-on removed or switched (`browser_plugins.*`).
     Plugins,
 }
 
@@ -204,7 +181,6 @@ pub fn classify_name(name: &str) -> Option<BackupKind> {
     None
 }
 
-/// Create a fresh, empty backup folder `<prefix>-<ts>` (never reusing a name).
 pub fn new_backup_dir(ctx: &Ctx, prefix: &str) -> Result<(String, PathBuf)> {
     let base = backups_dir(ctx);
     fs::create_dir_all(&base)?;
@@ -237,20 +213,12 @@ pub fn read_manifest(dir: &Path) -> Result<Manifest> {
         .map_err(|e| ApiError::io(format!("the backup manifest is damaged: {e}")))
 }
 
-// ---------------------------------------------------------------- deleting
-
-/// A deleter confined to `<data>/backups`. The default protected set covers ClearSweep's whole
-/// data folder (settings, history), which would refuse everything here, so the check runs with
-/// the data folder taken out of the protected set; confinement to the backups folder, strict
-/// name validation and `SafeDeleter`'s own checks (below the base, never a symlink target)
-/// still apply.
 fn backup_deleter(ctx: &Ctx) -> Result<SafeDeleter> {
     let mut env = ctx.env.clone();
     env.data_dir = env.temp_dir.join("clearsweep-no-such-data-dir");
     SafeDeleter::new(&env, &backups_dir(ctx), ExcludeSet::empty())
 }
 
-/// Remove one backup (folder or file) created by ClearSweep, by name.
 pub fn delete_backup_entry(ctx: &Ctx, name: &str) -> Result<u64> {
     if classify_name(name).is_none() {
         return Err(ApiError::invalid_params(format!(
@@ -271,7 +239,6 @@ pub fn delete_backup_entry(ctx: &Ctx, name: &str) -> Result<u64> {
         ApiError::io(format!("{}: {}", p.display(), e.message()))
     };
     if meta.is_dir() {
-        // contents first, then the folders themselves
         for e in walkdir::WalkDir::new(&path)
             .follow_links(false)
             .contents_first(true)
@@ -293,8 +260,6 @@ pub fn delete_backup_entry(ctx: &Ctx, name: &str) -> Result<u64> {
     }
     Ok(freed)
 }
-
-// ---------------------------------------------------------------- listing
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -333,8 +298,6 @@ pub fn list(ctx: &Ctx) -> Vec<BackupInfo> {
     out
 }
 
-// ---------------------------------------------------------------- file capture (unix)
-
 #[cfg(unix)]
 pub fn mode_of(meta: &fs::Metadata) -> u32 {
     use std::os::unix::fs::PermissionsExt;
@@ -366,8 +329,6 @@ fn make_symlink(_target: &str, _link: &Path) -> std::io::Result<()> {
     ))
 }
 
-/// Copy `src` (a regular file or a symlink) into the backup and describe it. Directories and
-/// special files are refused.
 pub fn capture_path(ctx: &Ctx, dir: &Path, index: usize, src: &Path) -> Result<FileEntry> {
     let meta = fs::symlink_metadata(src)?;
     let system = !is_user_path(ctx, src);
@@ -394,7 +355,6 @@ pub fn capture_path(ctx: &Ctx, dir: &Path, index: usize, src: &Path) -> Result<F
     let dest = dir.join(&rel);
     fs::create_dir_all(dest.parent().unwrap())?;
     fs::copy(src, &dest)?;
-    // The copy must be byte-identical before we let anything be deleted.
     if fs::metadata(&dest)?.len() != meta.len() {
         return Err(ApiError::io(format!(
             "could not copy {} completely",
@@ -411,8 +371,6 @@ pub fn capture_path(ctx: &Ctx, dir: &Path, index: usize, src: &Path) -> Result<F
         system,
     })
 }
-
-// ---------------------------------------------------------------- restore
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -448,9 +406,6 @@ fn item(target: impl Into<String>, r: std::result::Result<(), String>) -> Restor
     }
 }
 
-/// Where a file may be put back: inside the home directory (except secrets folders), or one of
-/// the few system folders the cleaner works on. The manifest is data on disk, so its paths are
-/// validated again instead of trusted.
 pub fn restore_path_allowed(ctx: &Ctx, p: &Path) -> bool {
     if !p.is_absolute()
         || p.components()
@@ -588,7 +543,6 @@ fn restore_packages(ctx: &Ctx, packages: &[PackageEntry]) -> Vec<RestoreItem> {
     out
 }
 
-/// Put everything in backup `id` back.
 pub fn restore(ctx: &Ctx, id: &str, job: &Job) -> Result<RestoreOutcome> {
     if !valid_backup_id(id) {
         return Err(ApiError::invalid_params(format!(
@@ -608,7 +562,6 @@ pub fn restore(ctx: &Ctx, id: &str, job: &Job) -> Result<RestoreOutcome> {
                 "This backup contains Windows registry keys and can only be restored on Windows",
             ));
         }
-        // HKLM keys need administrator rights: one prompt for all of them.
         let mut cmds = Vec::new();
         let mut admin = Vec::new();
         for k in &m.keys {

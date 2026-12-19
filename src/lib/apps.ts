@@ -1,3 +1,4 @@
+// Installed apps list helpers: sorting, filtering, actions and source labels.
 import type { AppEntry, AppSource } from '../api/uninstall';
 
 export type SortKey = 'name' | 'size' | 'date';
@@ -11,7 +12,6 @@ export interface ListOptions {
 const byName = (a: AppEntry, b: AppEntry) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id);
 
-/** Missing values sort last; ties fall back to the name. */
 function cmpDesc<T extends number | string>(a: T | undefined, b: T | undefined): number {
   if (a === undefined && b === undefined) return 0;
   if (a === undefined) return 1;
@@ -19,7 +19,6 @@ function cmpDesc<T extends number | string>(a: T | undefined, b: T | undefined):
   return a < b ? 1 : a > b ? -1 : 0;
 }
 
-/** Filter (search text, system components) and sort the application list. */
 export function visibleApps(apps: readonly AppEntry[], opts: ListOptions): AppEntry[] {
   const q = opts.query.trim().toLowerCase();
   const list = apps.filter(
@@ -48,7 +47,6 @@ export interface AppActions {
   removeEntry: boolean;
 }
 
-/** Only the actions the backend supports for this entry. */
 export function actionsFor(app: AppEntry): AppActions {
   const windows = app.source === 'windows';
   return {
@@ -75,12 +73,10 @@ export function sourceLabel(s: AppSource): string {
   return SOURCE_LABEL[s];
 }
 
-/** "1.2.3 - Publisher" (either part may be missing). */
 export function subtitle(app: AppEntry): string {
   return [app.version, app.publisher].filter((s) => s.trim() !== '').join(' - ');
 }
 
-/** Warning line for the uninstall confirmation. */
 export function uninstallWarning(app: AppEntry): string {
   if (app.isSystem) {
     return `${app.name} is a system component. Removing it can break your system or other programs.`;

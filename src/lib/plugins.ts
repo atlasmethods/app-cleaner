@@ -1,3 +1,4 @@
+// Browser plugin helpers: grouping, filtering and browser names.
 import type { Plugin, PluginType } from '../api/browser_plugins';
 
 export interface ProfileGroup {
@@ -22,7 +23,6 @@ export const TYPE_LABEL: Record<PluginType, string> = {
   locale: 'Language',
 };
 
-/** Browser -> profile -> plugins, preserving the server's order. */
 export function groupPlugins(plugins: Plugin[]): BrowserGroup[] {
   const out: BrowserGroup[] = [];
   for (const p of plugins) {
@@ -50,13 +50,11 @@ export function filterPlugins(plugins: Plugin[], query: string): Plugin[] {
   );
 }
 
-/** "Close Google Chrome first: ..." -> "Google Chrome"; null for any other error. */
 export function closeBrowserName(message: string): string | null {
   const m = /^Close (.+?) first\b/.exec(message);
   return m ? (m[1] ?? null) : null;
 }
 
-/** Title of the profile heading. */
 export function profileTitle(p: ProfileGroup): string {
   return p.profileName && p.profileName !== p.profile ? `${p.profileName} (${p.profile})` : p.profile;
 }

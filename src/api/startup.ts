@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::startup` (serde camelCase / snake_case enums). */
+// Mirrors `sweep_core::features::startup` (serde camelCase / snake_case enums).
 export const STARTUP_METHODS = [
   'startup.list',
   'startup.set_enabled',
@@ -33,7 +33,6 @@ export interface StartupItem {
   impact: StartupImpact;
   canDisable: boolean;
   canDelete: boolean;
-  /** Needed by the system: shown locked, never changed. */
   critical: boolean;
   warning?: string;
 }
@@ -54,7 +53,6 @@ export interface RestoreStartupResult {
   ok: boolean;
   id: string;
   restored: number;
-  /** Things left as they were (for example a file that already exists again). */
   notes: string[];
   name?: string | null;
 }

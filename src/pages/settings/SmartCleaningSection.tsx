@@ -1,3 +1,4 @@
+// Smart cleaning section of the Settings page.
 import { useEffect, useMemo, useState } from 'react';
 import type { RulesListing } from '../../api/cleaner';
 import type { AgentStatus } from '../../api/smart_cleaning';
@@ -31,7 +32,6 @@ export function SmartCleaningSection({ settings, patch }: SectionProps) {
 
   useEffect(() => {
     let live = true;
-    // Both are extras: when they cannot be loaded the section still works.
     call<RulesListing>('cleaner.list_rules')
       .then((l) => {
         if (!live) return;

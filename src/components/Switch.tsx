@@ -1,3 +1,4 @@
+// Switch component.
 interface Props {
   checked: boolean;
   onChange: (next: boolean) => void;
@@ -6,7 +7,6 @@ interface Props {
   testId?: string;
 }
 
-/** Compact on/off switch with a 44px-tall touch target. */
 export function Switch({ checked, onChange, ariaLabel, disabled = false, testId }: Props) {
   return (
     <button

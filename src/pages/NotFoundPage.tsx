@@ -1,8 +1,8 @@
+// Unknown route (a mistyped or outdated `#/...` link).
 import { Compass } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { EmptyState } from '../components/EmptyState';
 
-/** Unknown route (a mistyped or outdated `#/...` link). */
 export default function NotFoundPage() {
   const { pathname } = useLocation();
   return (

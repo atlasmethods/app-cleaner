@@ -1,19 +1,4 @@
-//! Performance optimizer: "sleep mode" for apps.
-//!
-//! An app is put to sleep by disabling the startup items that launch it and asking its
-//! background processes to quit. Nothing is ever force-killed, and everything that was
-//! changed is recorded in `<data>/optimizer.json` so that waking the app restores exactly
-//! that and nothing else (an item that was already disabled before sleep stays disabled).
-//!
-//! Methods:
-//! - `optimizer.analyze`: `{apps: [...], totals}` from the startup items and running processes.
-//! - `optimizer.sleep { appIds }` / `optimizer.wake { appIds }`.
-//! - `optimizer.enforce`: for sleeping apps, disable startup items that were re-enabled or
-//!   re-created since (apps such as chat clients re-register their autostart entry when
-//!   launched). Only startup items are touched: processes the user started are left alone.
-//!   Meant to be called periodically by the background agent.
-//!
-//! Ids from the client only *select*: apps and startup items are looked up again on the server.
+// Performance optimizer: "sleep mode" for apps.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -38,7 +23,6 @@ mod tests;
 
 use apps::App;
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "optimizer.analyze",
     "optimizer.sleep",
@@ -53,21 +37,16 @@ pub fn register(r: &mut Registry) {
     r.add("optimizer.enforce", enforce_handler);
 }
 
-/// How long a process gets to quit after being asked to (milliseconds). Never followed by
-/// a kill.
 static QUIT_WAIT_MS: AtomicU64 = AtomicU64::new(5000);
 
 pub fn quit_wait() -> Duration {
     Duration::from_millis(QUIT_WAIT_MS.load(Ordering::Relaxed))
 }
 
-/// Shorten the wait (tests only).
 #[cfg(test)]
 pub fn set_quit_wait_ms(ms: u64) {
     QUIT_WAIT_MS.store(ms, Ordering::Relaxed);
 }
-
-// ---------------------------------------------------------------- state
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -80,9 +59,7 @@ pub struct State {
 pub struct Sleeping {
     pub name: String,
     pub slept_at: String,
-    /// Items sleep (or enforce) disabled: exactly these are enabled again on wake.
     pub disabled: Vec<Disabled>,
-    /// Items that were already disabled when the app went to sleep: left disabled on wake.
     #[serde(default)]
     pub already_disabled: Vec<String>,
     #[serde(default)]
@@ -94,7 +71,6 @@ pub struct Sleeping {
 pub struct Disabled {
     pub id: String,
     pub name: String,
-    /// Found re-enabled / newly created by `enforce` rather than disabled by `sleep`.
     #[serde(default)]
     pub by_enforce: bool,
 }
@@ -124,8 +100,6 @@ fn save_state(ctx: &Ctx, s: &State) -> Result<()> {
     atomic_write(&state_path(ctx), &bytes)
         .map_err(|e| ApiError::io(format!("could not save optimizer.json: {e}")))
 }
-
-// ---------------------------------------------------------------- analysis
 
 pub struct Analysis {
     pub entries: Vec<Entry>,
@@ -185,7 +159,6 @@ fn analyze_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
         seen.insert(&app.id);
         list.push(app_json(app, a.state.sleeping.contains_key(&app.id)));
     }
-    // Sleeping apps that currently have nothing to show (no process, entries removed).
     for (id, s) in &a.state.sleeping {
         if !seen.contains(id.as_str()) {
             list.push(json!({
@@ -243,16 +216,11 @@ fn analyze_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
     }))
 }
 
-// ---------------------------------------------------------------- stopping processes
-
-/// Ask `app`'s processes to quit and wait up to [`QUIT_WAIT`]. Returns
-/// `(gone, still_running, delivered)`; nothing is killed.
 fn stop_processes(ctx: &Ctx, app: &App, job: &Job) -> (usize, usize, usize) {
     let pids: Vec<(u32, String)> = app.procs.iter().map(|p| (p.pid, p.name.clone())).collect();
     if pids.is_empty() {
         return (0, 0, 0);
     }
-    // Only signal a pid that still belongs to the same process (pids get reused).
     let still_same = |ctx: &Ctx| -> Vec<u32> {
         let now = ctx.procs.list();
         pids.iter()
@@ -284,7 +252,6 @@ fn stop_processes(ctx: &Ctx, app: &App, job: &Job) -> (usize, usize, usize) {
             {
                 delivered += 1;
             }
-            // Give the app a moment to quit by itself before asking the OS to.
             wait_gone(ctx, &still_same(ctx), Duration::from_secs(2), job);
             for pid in still_same(ctx) {
                 if ctx.procs.request_exit(pid) {
@@ -325,8 +292,6 @@ fn wait_gone(ctx: &Ctx, pids: &[u32], timeout: Duration, job: &Job) {
     }
 }
 
-// ---------------------------------------------------------------- params
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AppIds {
@@ -351,8 +316,6 @@ fn parse_ids(params: Value) -> Result<Vec<String>> {
 fn entry_by_id<'a>(entries: &'a [Entry], id: &str) -> Option<&'a Entry> {
     entries.iter().find(|e| e.item.id == id)
 }
-
-// ---------------------------------------------------------------- sleep
 
 fn sleep_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     let ids = parse_ids(params)?;
@@ -403,7 +366,6 @@ fn sleep_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
                 continue;
             };
             if rec.disabled.iter().any(|d| &d.id == item_id) {
-                // Ours already; make sure it is still off.
                 if e.item.enabled {
                     if let Err(err) = startup::apply_enabled(ctx, e, false, ToggleOpts::default()) {
                         errors.push(format!("{}: {}", e.item.name, err.message));
@@ -429,7 +391,6 @@ fn sleep_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
                 Err(err) => errors.push(format!("{}: {}", e.item.name, err.message)),
             }
         }
-        // Persist what was changed before the slower step of stopping processes.
         let nothing_changed = rec.disabled.is_empty() && app.procs.is_empty();
         if nothing_changed {
             state.sleeping.remove(id);
@@ -466,8 +427,6 @@ fn sleep_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     }
     Ok(json!({ "results": results }))
 }
-
-// ---------------------------------------------------------------- wake
 
 fn wake_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     let ids = parse_ids(params)?;
@@ -524,15 +483,12 @@ fn wake_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     Ok(json!({ "results": results }))
 }
 
-// ---------------------------------------------------------------- enforce
-
 fn enforce_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
     let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut state = load_state(ctx)?;
     if state.sleeping.is_empty() {
         return Ok(json!({ "changed": [], "errors": [] }));
     }
-    // Deliberately no process snapshot: enforce never looks at, or touches, processes.
     let entries = startup::collect_with_procs(ctx, job, &[])?;
     let mut changed: Vec<Value> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
@@ -573,7 +529,6 @@ fn enforce_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
         }
         if !new_disabled.is_empty() {
             if let Some(r) = state.sleeping.get_mut(&app_id) {
-                // An item that was on the "already disabled" list and came back is now ours.
                 r.already_disabled
                     .retain(|id| !new_disabled.iter().any(|d| &d.id == id));
                 r.disabled.extend(new_disabled);

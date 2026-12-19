@@ -1,3 +1,4 @@
+// Tests for apps.ts.
 import { describe, expect, it } from 'vitest';
 import type { AppEntry } from '../api/uninstall';
 import { actionsFor, sourceLabel, subtitle, uninstallWarning, visibleApps } from './apps';
@@ -43,7 +44,6 @@ describe('visibleApps', () => {
     expect(names({ query: '  ALP ' })).toEqual(['Alpha']);
     expect(names({ query: 'acme' })).toEqual(['Alpha']);
     expect(names({ query: 'nothing' })).toEqual([]);
-    // a system component can be found only when shown
     expect(names({ query: 'bash' })).toEqual([]);
     expect(names({ query: 'bash', showSystem: true })).toEqual(['bash']);
   });
@@ -61,7 +61,6 @@ describe('actionsFor', () => {
     expect(actionsFor(app({ name: 'a', uninstallable: false }))).toMatchObject({ uninstall: false });
     const win = actionsFor(app({ name: 'w', source: 'windows', canRepair: true }));
     expect(win).toEqual({ uninstall: true, repair: true, renameEntry: true, removeEntry: true });
-    // canRepair only counts on Windows
     expect(actionsFor(app({ name: 'x', canRepair: true })).repair).toBe(false);
   });
 });

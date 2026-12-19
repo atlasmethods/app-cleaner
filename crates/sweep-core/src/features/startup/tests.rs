@@ -1,6 +1,4 @@
-//! Startup manager tests. Platform logic is exercised on any host: `ctx.env.os` selects the
-//! platform, systemctl / crontab / schtasks / reg / launchctl are scripted, and the Windows
-//! registry is a fake.
+// Startup manager tests.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -17,8 +15,6 @@ use crate::error::ErrorCode;
 use crate::job::Job;
 use crate::procs::{FakeProcesses, ProcDetail};
 use crate::runner::{CmdOutput, CommandRunner, MockRunner};
-
-// ---------------------------------------------------------------- helpers
 
 fn job() -> Job {
     Job::detached()
@@ -57,8 +53,6 @@ fn item<'a>(entries: &'a [Entry], id: &str) -> &'a Entry {
     })
 }
 
-/// A `crontab` that keeps its table in memory and reads new tables from the file argument,
-/// and forwards everything else to a `MockRunner`.
 #[derive(Clone)]
 struct Sim {
     mock: MockRunner,
@@ -110,8 +104,6 @@ fn sim_ctx(dir: &Path, os: Os, sim: &Sim) -> Ctx {
     c
 }
 
-// ---------------------------------------------------------------- desktop files
-
 const SLACK: &str =
     "[Desktop Entry]\nType=Application\nName=Slack\nExec=/usr/bin/slack -u %U\nIcon=slack\n";
 
@@ -135,7 +127,6 @@ fn desktop_parse_and_enabled_semantics() {
         "[Desktop Entry]\nExec=x\nX-GNOME-Autostart-enabled=true\nHidden=false\n"
     )
     .enabled());
-    // keys outside [Desktop Entry] are ignored
     assert!(linux::parse_desktop("[Desktop Entry]\nExec=x\n[Other]\nHidden=true\n").enabled());
 }
 
@@ -143,16 +134,11 @@ fn desktop_parse_and_enabled_semantics() {
 fn set_hidden_then_clear_is_byte_exact() {
     let cases = [
         SLACK.to_string(),
-        // no trailing newline
         "[Desktop Entry]\nName=Slack\nExec=/usr/bin/slack".to_string(),
-        // CRLF
         "[Desktop Entry]\r\nName=Slack\r\nExec=/usr/bin/slack\r\n".to_string(),
-        // more groups, blank lines, comments, odd spacing
         "# comment\n[Desktop Entry]\nName = Slack\nExec=/usr/bin/slack\n\n\n[Desktop Action a]\nName=A\nExec=/bin/a\n"
             .to_string(),
-        // trailing blank lines
         "[Desktop Entry]\nName=Slack\nExec=x\n\n\n".to_string(),
-        // non-ASCII
         "[Desktop Entry]\nName=Slåck ✓\nExec=/usr/bin/slack\n".to_string(),
     ];
     for original in cases {
@@ -160,7 +146,6 @@ fn set_hidden_then_clear_is_byte_exact() {
         assert!(linux::parse_desktop(&hidden).hidden, "{original:?}");
         assert!(!linux::parse_desktop(&hidden).enabled());
         assert_ne!(hidden, original);
-        // Hiding twice changes nothing more.
         assert_eq!(linux::set_hidden(&hidden).unwrap(), hidden);
         assert_eq!(
             linux::clear_hidden(&hidden),
@@ -185,7 +170,6 @@ fn set_hidden_replaces_an_existing_hidden_false_and_rejects_non_desktop_files() 
     let hidden = linux::set_hidden("[Desktop Entry]\nHidden=false\nExec=x\n").unwrap();
     assert_eq!(hidden, "[Desktop Entry]\nHidden=true\nExec=x\n");
     assert!(linux::set_hidden("just some text\n").is_err());
-    // Clearing also undoes X-GNOME-Autostart-enabled=false, but keeps =true.
     assert_eq!(
         linux::clear_hidden("[Desktop Entry]\nExec=x\nX-GNOME-Autostart-enabled=false\n"),
         "[Desktop Entry]\nExec=x\n"
@@ -262,7 +246,6 @@ fn xdg_system_entry_is_disabled_by_a_user_override_and_reenabled_by_removing_it(
         ToggleOpts::default(),
     )
     .unwrap();
-    // The system file is untouched; the override is the same name in the user dir.
     assert_eq!(fs::read_to_string(&sys).unwrap(), sys_text);
     let over = autostart(&ctx).join("blueman.desktop");
     let over_text = fs::read_to_string(&over).unwrap();
@@ -341,7 +324,6 @@ fn user_stub_override_without_exec_uses_the_system_entry_for_display() {
     let e = item(&entries, "xdg:system:agent.desktop");
     assert_eq!(e.item.name, "Agent");
     assert!(!e.item.enabled);
-    // Re-enabling removes the stub.
     set_enabled_by_id(
         &ctx,
         &job(),
@@ -375,8 +357,6 @@ fn critical_autostart_entries_are_refused() {
     assert_eq!(err.code, ErrorCode::PermissionDenied);
 }
 
-// ---------------------------------------------------------------- systemd
-
 const USER_UNITS: &str = "\
 syncthing.service                 enabled  enabled
 pipewire.service                  enabled  enabled
@@ -407,7 +387,6 @@ fn parses_unit_file_listings() {
         ("syncthing.service".to_string(), "enabled".to_string())
     );
     assert_eq!(u[5].1, "static");
-    // no legend rows, stray output and non-service units are ignored
     assert!(
         linux::parse_unit_files("UNIT FILE STATE\n\n1 unit files listed.\nx.socket enabled\n")
             .is_empty()
@@ -449,7 +428,6 @@ fn systemd_items_criticality_and_warnings() {
     assert!(item(&entries, "systemd:user:dbus.service").item.critical);
     let b = item(&entries, "systemd:user:backup-sync.service");
     assert!(!b.item.enabled && !b.item.critical);
-    // static units and template units are not listed
     assert!(!entries.iter().any(|e| e.item.id.contains("foo.service")));
     assert!(!entries.iter().any(|e| e.item.id.contains("@.service")));
 
@@ -539,7 +517,6 @@ fn systemd_toggle_runs_the_right_commands() {
     assert!(calls
         .iter()
         .any(|(p, a)| p == "systemctl" && a == &["disable", "myapp.service"]));
-    // critical ones are never passed to systemctl
     let err = set_enabled_by_id(
         &ctx,
         &job(),
@@ -570,7 +547,6 @@ fn system_service_change_is_elevated_with_pkexec_when_not_root() {
         &["systemctl", "disable", "docker.service"],
         CmdOutput::ok(""),
     );
-    // docker is disabled already -> enabling goes through pkexec
     m.on(
         "pkexec",
         &["systemctl", "enable", "docker.service"],
@@ -591,8 +567,6 @@ fn system_service_change_is_elevated_with_pkexec_when_not_root() {
         .iter()
         .any(|(p, a)| p == "pkexec" && a == &["systemctl", "enable", "docker.service"]));
 }
-
-// ---------------------------------------------------------------- cron
 
 const CRON: &str = "# my jobs\nMAILTO=me@example.com\n*/5 * * * * /usr/bin/true\n@reboot /home/u/bin/sync.sh --quiet\n\n  @reboot   /opt/x/run   \n@reboot /home/u/bin/sync.sh --quiet\n@daily /bin/echo hi\n";
 
@@ -625,7 +599,6 @@ fn cron_toggle_rewrites_only_the_target_line() {
     let back = linux::cron_toggle(&off, "@reboot /home/u/bin/sync.sh --quiet", 1, true).unwrap();
     assert_eq!(back, CRON, "exact restore");
 
-    // leading/trailing spaces and CRLF are preserved
     let crlf = "@reboot /a\r\n0 1 * * * b\r\n";
     let off = linux::cron_toggle(crlf, "@reboot /a", 0, false).unwrap();
     assert_eq!(off, "# clearsweep-disabled: @reboot /a\r\n0 1 * * * b\r\n");
@@ -672,7 +645,6 @@ fn cron_items_toggle_through_crontab_and_leave_other_lines_alone() {
     let t = sim.table().unwrap();
     assert!(t.contains("# clearsweep-disabled: @reboot /home/u/bin/sync.sh --quiet\n"));
     assert!(t.contains("MAILTO=me@example.com\n*/5 * * * * /usr/bin/true\n"));
-    // id is stable across the state change
     let entries = collect(&ctx, &job()).unwrap();
     assert!(!item(&entries, &id).item.enabled);
     set_enabled_by_id(&ctx, &job(), &id, true, ToggleOpts::default()).unwrap();
@@ -692,8 +664,6 @@ fn no_crontab_means_no_cron_items_and_missing_program_is_fine() {
     let (ctx2, _m2) = linux_ctx(d.path());
     assert!(collect(&ctx2, &job()).unwrap().is_empty());
 }
-
-// ---------------------------------------------------------------- remove + backup + restore
 
 #[test]
 fn remove_backs_up_first_and_restore_puts_the_file_back_exactly() {
@@ -722,7 +692,6 @@ fn remove_backs_up_first_and_restore_puts_the_file_back_exactly() {
     let r = dispatch_json(&ctx, "startup.restore_backup", json!({"id": bid})).unwrap();
     assert_eq!(r["restored"], 1);
     assert_eq!(fs::read_to_string(&f).unwrap(), SLACK);
-    // restoring again does not overwrite what is there
     let r = dispatch_json(&ctx, "startup.restore_backup", json!({"id": bid})).unwrap();
     assert_eq!(r["restored"], 0);
 }
@@ -733,7 +702,6 @@ fn remove_aborts_and_deletes_nothing_when_the_backup_cannot_be_written() {
     let (ctx, _m) = linux_ctx(d.path());
     let f = autostart(&ctx).join("slack.desktop");
     write(&f, SLACK);
-    // `data/backups` is a plain file, so no backup folder can be created.
     fs::create_dir_all(&ctx.env.data_dir).unwrap();
     fs::write(ctx.env.data_dir.join("backups"), "x").unwrap();
     let err = dispatch_json(
@@ -748,8 +716,6 @@ fn remove_aborts_and_deletes_nothing_when_the_backup_cannot_be_written() {
 
 #[test]
 fn remove_aborts_when_a_staged_backup_step_fails() {
-    // The source vanishes between listing and copying: the copy fails and nothing is
-    // deleted or left behind.
     let d = tempfile::tempdir().unwrap();
     let (ctx, _m) = linux_ctx(d.path());
     let f = autostart(&ctx).join("slack.desktop");
@@ -773,7 +739,6 @@ fn restore_refuses_backup_ids_and_targets_outside_the_startup_folders() {
             "{bad}"
         );
     }
-    // a manifest that points at an arbitrary path
     let bdir = ctx.env.data_dir.join("backups/startup-1700000000");
     write(&bdir.join("files/1-a"), "evil");
     write(
@@ -859,7 +824,6 @@ fn list_handler_serialises_the_documented_shape() {
     assert_eq!(o["scope"], "user");
     assert_eq!(o["impact"], "unknown");
     assert!(o.get("publisher").is_none());
-    // wrong ids
     let e = dispatch_json(
         &ctx,
         "startup.set_enabled",
@@ -867,7 +831,6 @@ fn list_handler_serialises_the_documented_shape() {
     )
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
-    // a client cannot smuggle a path in an id
     let e = dispatch_json(
         &ctx,
         "startup.set_enabled",
@@ -876,8 +839,6 @@ fn list_handler_serialises_the_documented_shape() {
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
 }
-
-// ---------------------------------------------------------------- impact
 
 #[test]
 fn impact_comes_from_running_processes() {
@@ -929,8 +890,6 @@ fn impact_comes_from_running_processes() {
         Impact::Unknown
     );
 }
-
-// ---------------------------------------------------------------- Windows
 
 #[derive(Default, Clone)]
 struct FakeReg {
@@ -1055,7 +1014,6 @@ fn startup_approved_bytes_decide_the_state() {
     assert_eq!(dis.len(), 12);
     assert_eq!(&dis[..4], &[3, 0, 0, 0]);
     let ft = u64::from_le_bytes(dis[4..12].try_into().unwrap());
-    // FILETIME of "now": after 2020-01-01
     assert!(ft > 132_223_104_000_000_000, "{ft}");
     assert_eq!(win::hex(&[3, 0, 255]), "0300ff");
 }
@@ -1128,7 +1086,6 @@ fn windows_disable_writes_startup_approved_and_never_deletes_the_run_value() {
     assert_eq!(args[8], "/f");
     assert!(!calls.iter().any(|(_, a)| a[0] == "delete"));
 
-    // enabling writes 02 00 00 00...
     let m2 = MockRunner::new();
     let ctx2 = win_ctx(d.path(), &m2);
     m2.on_any_args("reg", CmdOutput::ok(""));
@@ -1182,7 +1139,6 @@ fn windows_remove_exports_before_deleting_and_aborts_when_export_fails() {
     let d = tempfile::tempdir().unwrap();
     let m = MockRunner::new();
     let ctx = win_ctx(d.path(), &m);
-    // export "succeeds" but writes no file -> treated as a failed backup
     m.on_any_args("reg", CmdOutput::ok(""));
     let r = with_registry(run_registry(), || {
         dispatch_json(
@@ -1198,7 +1154,6 @@ fn windows_remove_exports_before_deleting_and_aborts_when_export_fails() {
         m.calls()
     );
 
-    // export fails outright
     let m = MockRunner::new();
     let ctx = win_ctx(d.path(), &m);
     m.on_any_args("reg", CmdOutput::failed(1, "ERROR: Access is denied."));
@@ -1213,7 +1168,6 @@ fn windows_remove_exports_before_deleting_and_aborts_when_export_fails() {
     assert!(!m.calls().iter().any(|(_, a)| a[0] == "delete"));
 }
 
-/// A `reg` that really writes the export file, so the backup check passes.
 struct RegExporter {
     inner: MockRunner,
     log: Arc<Mutex<Vec<Vec<String>>>>,
@@ -1277,7 +1231,6 @@ fn windows_remove_run_value_order_export_then_delete_and_restore_imports() {
         "{calls:?}"
     );
     assert_eq!(calls[exports[0]][2], format!(r"HKCU\{HKCU_RUN}"));
-    // the approved key was exported too, because it exists
     assert!(calls
         .iter()
         .any(|c| c[1] == "export" && c[2].ends_with("StartupApproved\\Run")));
@@ -1335,7 +1288,6 @@ fn windows_startup_folder_entries_and_lnk_targets() {
         Scope::System
     );
 
-    // disabling uses StartupApproved\StartupFolder, not file removal
     let m2 = MockRunner::new();
     m2.on_any_args("reg", CmdOutput::ok(""));
     m2.on_any_args("powershell", CmdOutput::ok(""));
@@ -1538,7 +1490,6 @@ fn windows_task_delete_exports_xml_first_and_restore_recreates() {
     assert_eq!(last.1[2], "\\MyBackup");
     assert_eq!(last.1[3], "/xml");
 
-    // a failing export aborts the delete
     let m = MockRunner::new();
     let ctx = win_ctx(d.path(), &m);
     m.on(
@@ -1636,7 +1587,6 @@ fn windows_services_listing_criticality_and_sc_config() {
         .calls()
         .iter()
         .any(|(_, a)| a.contains(&"Spooler".to_string()) && a[0] == "config"));
-    // services cannot be deleted
     let entries = with_registry(FakeReg::default(), || collect(&ctx, &job()).unwrap());
     assert!(remove_entry(&ctx, item(&entries, "winsvc:AdobeARMservice")).is_err());
 }
@@ -1685,7 +1635,6 @@ fn ctx_registry() -> FakeReg {
             &format!(r"{base}\CLSID\{{11111111-1111-1111-1111-111111111111}}\InprocServer32"),
             r"C:\Program Files\DisTool\dis.dll",
         )
-        // resolves into the Windows directory: a built-in, skipped
         .dflt(
             WinHive::Hklm,
             &format!(r"{base}\CLSID\{{22222222-2222-2222-2222-222222222222}}\InprocServer32"),
@@ -1838,8 +1787,6 @@ fn context_menu_names_with_quotes_are_refused_not_injected() {
         .any(|(p, a)| p == "powershell" && a.contains(&"-EncodedCommand".to_string())));
 }
 
-// ---------------------------------------------------------------- macOS
-
 fn write_plist(path: &Path, label: &str, program_args: &[&str], run_at_load: bool, disabled: bool) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut d = plist::Dictionary::new();
@@ -1978,7 +1925,6 @@ fn launchd_disable_uses_launchctl_and_boots_out_only_when_asked() {
     let d = tempfile::tempdir().unwrap();
     let (ctx, m) = mac_setup(d.path());
     m.on_any_args("launchctl", CmdOutput::ok(""));
-    // print-disabled outputs are scripted exactly, and exact keys win over on_any_args
     set_enabled_by_id(
         &ctx,
         &job(),
@@ -2017,7 +1963,6 @@ fn launchd_stop_now_runs_bootout_after_disable() {
         .collect();
     assert_eq!(launch[0], vec!["disable", "gui/501/com.dropbox.agent"]);
     assert_eq!(launch[1], vec!["bootout", "gui/501/com.dropbox.agent"]);
-    // enabling
     set_enabled_by_id(
         &ctx,
         &job(),
@@ -2057,7 +2002,6 @@ fn launch_daemons_are_changed_elevated_and_apple_items_refused() {
         )
         .unwrap();
     });
-    // wrapped in `osascript ... with administrator privileges`
     let scripts: Vec<String> = m
         .calls()
         .into_iter()
@@ -2124,7 +2068,6 @@ fn launch_agent_removal_saves_the_plist() {
     )
     .unwrap();
     assert_eq!(fs::read(&plist_path).unwrap(), original);
-    // machine-wide agents cannot be deleted
     let e = dispatch_json(
         &ctx,
         "startup.remove",

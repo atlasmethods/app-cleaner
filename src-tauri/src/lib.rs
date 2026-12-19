@@ -1,18 +1,4 @@
-//! ClearSweep desktop shell (Tauri 2): exposes the sweep-core API over IPC, adds a tray icon
-//! and runs the background agent (smart cleaning) in a thread while the app is open.
-//!
-//! - The close button hides the window to the tray when a tray icon exists and the
-//!   `closeToTray` setting (default on) allows it; "Quit" in the tray menu really exits.
-//! - `--hidden` starts minimised to the tray (for users who autostart the desktop app; the
-//!   built-in "Run at startup" setting launches the headless `agent` instead, see
-//!   `sweep_core::autostart`). Without a working tray the window is always shown.
-//! - Without a usable display / WebView (no `DISPLAY` or `WAYLAND_DISPLAY` on Linux, or the window
-//!   cannot be created) the app falls back to browser mode: it starts the local web server and
-//!   opens the default browser, exactly like `clearsweep ui`. `CLEARSWEEP_BROWSER=1` or `--browser`
-//!   forces that. (A WebView library that is not installed at all stops the executable in the
-//!   dynamic linker before any code runs; that case cannot be caught here.)
-//! - The in-process agent only starts when no other agent (for example the headless one from
-//!   autostart) holds the lock.
+// ClearSweep desktop shell (Tauri 2): exposes the sweep-core API over IPC, adds a tray icon and runs the background agent
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -31,21 +17,15 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{ipc::Channel, AppHandle, Manager, RunEvent, State, Wry};
 use tauri::{WebviewWindow, WindowEvent};
 
-/// Shared state: the execution context and the cancel tokens of in-flight calls.
 struct AppState {
     ctx: Arc<Ctx>,
     calls: Mutex<HashMap<String, CancelToken>>,
-    /// A tray icon exists, so hiding the window cannot strand the user.
     tray_ok: AtomicBool,
-    /// Asks the in-process agent to stop (app exit).
     agent_stop: Arc<AtomicBool>,
-    /// "Smart Cleaning" tray item, kept in step with the saved setting.
     smart_item: Mutex<Option<CheckMenuItem<Wry>>>,
-    /// A tray "Clean now" is running.
     cleaning: AtomicBool,
 }
 
-/// Run an API method. Progress events stream over `on_progress`; the result is the return value.
 #[tauri::command]
 async fn api_call(
     state: State<'_, AppState>,
@@ -77,7 +57,6 @@ async fn api_call(
     joined.map_err(|e| ApiError::internal(format!("task failed: {e}")))?
 }
 
-/// Request cancellation of an in-flight call (no-op when it already finished).
 #[tauri::command]
 fn api_cancel(state: State<'_, AppState>, call_id: String) {
     if let Some(t) = state.calls.lock().unwrap().get(&call_id) {
@@ -99,8 +78,6 @@ fn open_health_check(app: &AppHandle) {
     }
 }
 
-/// Tray "Clean now": the rules enabled in Settings, in the background, reported by a
-/// notification. "Ask" about running browsers behaves like "skip" (nobody is at the dialog).
 fn clean_now(app: &AppHandle) {
     let state = app.state::<AppState>();
     if state.cleaning.swap(true, Ordering::SeqCst) {
@@ -131,8 +108,6 @@ fn toggle_smart(app: &AppHandle) {
     refresh_smart_item(app);
 }
 
-/// Put the tray checkbox back in step with the saved setting (it may have been changed in
-/// the Settings page, or the OS flipped the check before we saved).
 fn refresh_smart_item(app: &AppHandle) {
     let state = app.state::<AppState>();
     let on = settings::load(&state.ctx).smart.enabled;
@@ -187,8 +162,6 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The in-process agent (smart cleaning works while the window is hidden). Does nothing when
-/// another agent already holds the lock.
 fn start_agent(ctx: Arc<Ctx>, stop: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         let lock = match AgentLock::try_acquire(&ctx) {
@@ -215,7 +188,6 @@ fn start_agent(ctx: Arc<Ctx>, stop: Arc<AtomicBool>) {
     });
 }
 
-/// True when a desktop window cannot possibly be shown, so the browser fallback is used at once.
 fn force_browser() -> bool {
     let forced = std::env::var_os("CLEARSWEEP_BROWSER").is_some_and(|v| !v.is_empty() && v != "0")
         || std::env::args().any(|a| a == "--browser");
@@ -227,8 +199,6 @@ fn force_browser() -> bool {
     forced || no_display
 }
 
-/// Browser mode: the same as `clearsweep ui`. A hidden (autostart) launch has nobody to show a
-/// browser to, so it just ends.
 fn run_browser_fallback(reason: &str, hidden: bool) -> ExitCode {
     eprintln!("clearsweep: no desktop window available ({reason}); using browser mode");
     if hidden {
@@ -243,8 +213,6 @@ pub fn run() -> ExitCode {
         return run_browser_fallback("no display or browser mode requested", hidden);
     }
     let agent_stop = Arc::new(AtomicBool::new(false));
-    // Window-system initialisation failures panic inside tao/gtk instead of returning an error,
-    // so catch both kinds and fall back to the browser.
     let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         tauri::Builder::default()
             .manage(AppState {
@@ -274,12 +242,10 @@ pub fn run() -> ExitCode {
             })
             .setup(move |app| {
                 let state = app.state::<AppState>();
-                // A missing tray host (e.g. minimal Linux desktops) must not stop the app.
                 match build_tray(app.handle()) {
                     Ok(()) => state.tray_ok.store(true, Ordering::SeqCst),
                     Err(e) => eprintln!("clearsweep: tray icon unavailable: {e}"),
                 }
-                // The window starts hidden (tauri.conf.json) so `--hidden` never flashes it.
                 if !(hidden && state.tray_ok.load(Ordering::SeqCst)) {
                     show_main_window(app.handle());
                 }

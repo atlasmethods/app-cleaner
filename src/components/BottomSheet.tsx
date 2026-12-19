@@ -1,3 +1,4 @@
+// Bottom sheet component.
 import { useRef, type ReactNode } from 'react';
 import { useModal } from './useModal';
 
@@ -10,11 +11,6 @@ interface Props {
   testId?: string;
 }
 
-/**
- * Bottom sheet holding arbitrary content (row menus). Scrolls inside when taller than the
- * viewport, traps focus, closes on Escape / backdrop tap and locks the page behind it.
- * Destructive actions still go through ConfirmSheet.
- */
 export function BottomSheet({ open, title, subtitle, onClose, children, testId = 'bottom-sheet' }: Props) {
   const dialog = useRef<HTMLDivElement>(null);
   useModal(open, onClose, dialog);

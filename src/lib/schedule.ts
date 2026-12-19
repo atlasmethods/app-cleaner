@@ -1,6 +1,6 @@
+// `Google Chrome` -> `google-chrome` (test ids and keys).
 import type { Frequency, Schedule, ScheduleInput } from '../api/scheduler';
 
-/** `Google Chrome` -> `google-chrome` (test ids and keys). */
 export function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
@@ -15,13 +15,11 @@ export const FREQUENCIES: { id: Frequency; label: string }[] = [
   { id: 'on_login', label: 'At login' },
 ];
 
-/** "Mon, Wed and Fri" */
 export function joinWords(words: string[]): string {
   if (words.length <= 1) return words.join('');
   return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
 
-/** The next-run rule in words: "Every Mon and Wed at 03:00". */
 export function describeSchedule(s: Pick<Schedule, 'frequency' | 'time' | 'weekdays' | 'dayOfMonth'>): string {
   const minute = s.time.slice(3, 5);
   switch (s.frequency) {
@@ -48,7 +46,6 @@ export interface Draft {
   time: string;
   weekdays: number[];
   dayOfMonth: number;
-  /** null = the rules enabled in Settings */
   rules: string[] | null;
   enabled: boolean;
 }
@@ -69,7 +66,6 @@ export function draftFrom(s: Schedule): Draft {
   };
 }
 
-/** A problem with the draft in words, or null when it can be saved. */
 export function draftProblem(d: Draft, others: Pick<Schedule, 'id' | 'name'>[], editingId?: string): string | null {
   const name = d.name.trim();
   if (!name) return 'Give the schedule a name.';
@@ -98,7 +94,6 @@ export function toInput(d: Draft): ScheduleInput {
 
 export const SMART_THRESHOLD_PRESETS = [100, 500, 1000, 2000] as const;
 
-/** "Background agent running since 10:15" style text for Settings. */
 export function agentLine(
   status: { running: boolean; since?: string } | null,
   formatWhen: (iso: string) => string,

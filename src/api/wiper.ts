@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::wiper` (serde camelCase). */
+// Mirrors `sweep_core::features::wiper` (serde camelCase).
 export const WIPER_METHODS = [
   'wiper.list_drives',
   'wiper.list_devices',

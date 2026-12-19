@@ -1,3 +1,4 @@
+// Home page.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Gauge, Loader2, RefreshCw, ScanSearch, Sparkles, Wrench } from 'lucide-react';
 import type { CategoryId, FixParams, FixReport, HealthReport } from '../api/health';
@@ -31,20 +32,13 @@ import { ScoreRing } from './home/ScoreRing';
 const NOT_FINISHED =
   'The fix did not finish. Some changes may already have been made, so run a scan to see where things stand.';
 
-/**
- * Health Check: scan four areas (privacy, space, speed, security), review what was found and
- * fix it in one go. What "Fix all" does is exactly what the user sees ticked in the sheets.
- */
 export default function HomePage() {
   const last = useCall<HealthReport | null>('health.last');
   const scan = useCall<HealthReport>('health.analyze');
   const fix = useCall<FixReport, FixParams>('health.fix');
   const { settings } = useSettings();
 
-  // The result of a scan (or of the re-scan after a fix) made in this session. Only this one
-  // can be fixed; `health.last` merely shows the previous score at once.
   const [fresh, setFresh] = useState<HealthReport | null>(null);
-  // `null` = untouched by the user: follow the defaults for the report shown.
   const [selection, setSelection] = useState<Selection | null>(null);
   const [openCat, setOpenCat] = useState<CategoryId | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -65,8 +59,6 @@ export default function HomePage() {
   const busy = scan.loading || fix.loading;
   const anythingFixable = fresh ? CATEGORY_ORDER.some((id) => canFix(categoryOf(fresh, id))) : false;
 
-  // ------------------------------------------------------------ scan
-
   const startScan = async () => {
     setNotice(null);
     setResult(null);
@@ -78,9 +70,6 @@ export default function HomePage() {
     }
   };
 
-  // ------------------------------------------------------------ fix
-
-  /** What the machine looks like is unknown after an interrupted fix: forget both reports. */
   const forgetReports = useCallback(() => {
     setFresh(null);
     setSelection(null);
@@ -102,7 +91,6 @@ export default function HomePage() {
       forgetReports();
     }
     if (r.cancelled) setNotice(NOT_FINISHED);
-    // Only an "ask" policy lets the user decide now; "skip" and "always" were applied by the server.
     if (!previous && settings?.closeBrowsers === 'ask' && retryParams(merged)) setAskClose(true);
   };
 

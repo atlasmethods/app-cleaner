@@ -1,3 +1,4 @@
+// Group list for the duplicates page.
 import { Lock, Pin } from 'lucide-react';
 import { useState } from 'react';
 import type { DupGroup } from '../../api/duplicates';

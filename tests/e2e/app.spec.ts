@@ -1,3 +1,4 @@
+// End-to-end tests: app.
 import { expect, noHorizontalScroll, test } from './fixtures';
 import { TABS, TOOL_TILES as TILES } from './helpers/routes';
 
@@ -7,7 +8,6 @@ test('token is stripped from the URL and the app keeps working after reload', as
   await expect(app.getByTestId('tabbar')).toBeVisible();
   await app.getByTestId('tab-tools').click();
   await app.getByTestId('tile-sysinfo').click();
-  // Authenticated API call succeeds using the token remembered in sessionStorage.
   await expect(app.getByTestId('sysinfo-cpu')).toBeVisible();
 });
 
@@ -39,7 +39,6 @@ for (const t of TILES) {
     await app.getByTestId(`tile-${t.id}`).click();
     await expect(app.getByTestId(`page-${t.id}`)).toBeVisible();
     await expect(app.getByTestId('appbar-title')).toHaveText(t.title);
-    // stays on the Tools tab, back button returns to the grid
     await expect(app.getByTestId('tab-tools')).toHaveAttribute('aria-current', 'page');
     const m = await noHorizontalScroll(app);
     expect(m.scrollWidth).toBeLessThanOrEqual(m.innerWidth);

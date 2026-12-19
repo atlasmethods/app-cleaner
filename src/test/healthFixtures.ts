@@ -1,3 +1,4 @@
+// Health report fixtures for tests.
 import type { FixReport, HealthCategory, HealthReport } from '../api/health';
 import type { Settings } from '../api/settings';
 

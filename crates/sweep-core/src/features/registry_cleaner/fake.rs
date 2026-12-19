@@ -1,4 +1,4 @@
-//! In-memory Windows for tests: a registry, a file system, environment variables and drives.
+// In-memory Windows for tests: a registry, a file system, environment variables and drives.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -67,7 +67,6 @@ impl FakeWin {
     }
     pub fn file(&self, p: &str) -> &Self {
         self.files.borrow_mut().insert(norm(p));
-        // make sure the parents exist as directories
         let mut cur = String::new();
         let parts: Vec<&str> = p.split(['\\', '/']).collect();
         for part in &parts[..parts.len().saturating_sub(1)] {

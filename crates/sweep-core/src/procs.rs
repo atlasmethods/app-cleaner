@@ -1,39 +1,28 @@
-//! Running-process access behind a trait so cleaning logic is testable without real apps.
+// Running-process access behind a trait so cleaning logic is testable without real apps.
 
 use ::sysinfo as si;
 use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(any(test, feature = "testutil"))]
 use std::sync::Mutex;
 
-/// A running process, reduced to what the cleaner needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcInfo {
     pub pid: u32,
-    /// Process name as reported by the OS (`chrome`, `chrome.exe`, `Google Chrome`).
     pub name: String,
 }
 
-/// A running process with the resource figures the performance optimizer needs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcDetail {
     pub pid: u32,
     pub name: String,
-    /// Full path of the executable when the OS lets us read it.
     pub exe: Option<String>,
-    /// Resident memory in bytes.
     pub memory_bytes: u64,
-    /// CPU use in percent of one core (0 when not measured).
     pub cpu_percent: f32,
-    /// Does the process belong to the user ClearSweep runs as? Other users' processes are
-    /// never touched.
     pub is_mine: bool,
 }
 
 pub trait ProcessSource: Send + Sync {
-    /// Snapshot of running processes.
     fn list(&self) -> Vec<ProcInfo>;
-    /// Snapshot with memory / CPU / executable path. The default derives it from
-    /// [`ProcessSource::list`] with no measurements.
     fn details(&self) -> Vec<ProcDetail> {
         self.list()
             .into_iter()
@@ -47,16 +36,9 @@ pub trait ProcessSource: Send + Sync {
             })
             .collect()
     }
-    /// Ask a process to exit gracefully (SIGTERM). Never force-kills.
-    /// Returns whether the request could be delivered.
     fn request_exit(&self, pid: u32) -> bool;
 }
 
-/// Real process list via `sysinfo`.
-///
-/// Testing hook: when `CLEARSWEEP_FAKE_PROCESSES` is set (comma separated names, possibly
-/// empty) it replaces the real list, so sandboxed end-to-end runs are deterministic even
-/// when the developer has a browser open. Nothing is ever signalled in that mode.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemProcesses;
 
@@ -68,7 +50,6 @@ fn fake_details_from_env() -> Option<Vec<ProcDetail>> {
             .filter(|s| !s.is_empty())
             .enumerate()
             .map(|(i, entry)| {
-                // `name` or `name|exe|rssMB|cpu` (the extra fields are optional).
                 let mut f = entry.split('|');
                 let name = f.next().unwrap_or_default().to_string();
                 let exe = f.next().filter(|s| !s.is_empty()).map(str::to_string);
@@ -99,8 +80,6 @@ fn fake_from_env() -> Option<Vec<ProcInfo>> {
     )
 }
 
-/// Process names of step `step` of a `CLEARSWEEP_FAKE_PROCESSES_SEQ` value: steps are separated
-/// by `;`, names within a step by `,`; a step past the end repeats the last one.
 pub fn seq_step(seq: &str, step: usize) -> Vec<ProcInfo> {
     let steps: Vec<&str> = seq.split(';').collect();
     let names = steps[step.min(steps.len() - 1)];
@@ -116,10 +95,6 @@ pub fn seq_step(seq: &str, step: usize) -> Vec<ProcInfo> {
         .collect()
 }
 
-/// Testing hook: `CLEARSWEEP_FAKE_PROCESSES_SEQ` makes each `list()` call return the next step
-/// of a scripted sequence (see [`seq_step`]), e.g. `chrome;;` = running, then closed. It takes
-/// precedence over `CLEARSWEEP_FAKE_PROCESSES`. Lets a sandboxed end-to-end run watch a
-/// browser "close" between two polls of the background agent.
 fn fake_seq_from_env() -> Option<Vec<ProcInfo>> {
     static STEP: AtomicUsize = AtomicUsize::new(0);
     let v = std::env::var("CLEARSWEEP_FAKE_PROCESSES_SEQ").ok()?;
@@ -156,7 +131,6 @@ impl ProcessSource for SystemProcesses {
             .with_user(si::UpdateKind::OnlyIfNotSet);
         let mut sys = si::System::new();
         sys.refresh_processes_specifics(si::ProcessesToUpdate::All, true, kind);
-        // CPU usage is a delta between two refreshes.
         std::thread::sleep(si::MINIMUM_CPU_UPDATE_INTERVAL);
         sys.refresh_processes_specifics(si::ProcessesToUpdate::All, true, kind);
         let me = si::get_current_pid()
@@ -171,7 +145,6 @@ impl ProcessSource for SystemProcesses {
                 exe: p.exe().map(|e| e.to_string_lossy().into_owned()),
                 memory_bytes: p.memory(),
                 cpu_percent: p.cpu_usage(),
-                // Unknown owner on either side: assume it is not ours (the safe answer).
                 is_mine: match (&me, p.user_id()) {
                     (Some(a), Some(b)) => a == b,
                     _ => false,
@@ -195,9 +168,6 @@ impl ProcessSource for SystemProcesses {
     }
 }
 
-/// Does the process `name` match the rule's process name `want`?
-/// Case-insensitive; Linux truncates `comm` to 15 bytes, so a long `want` also matches
-/// its 15-byte prefix.
 pub fn name_matches(name: &str, want: &str) -> bool {
     if name.eq_ignore_ascii_case(want) {
         return true;
@@ -211,8 +181,6 @@ pub fn name_matches(name: &str, want: &str) -> bool {
     false
 }
 
-/// Scripted process source for tests. `terminate_closes` decides whether
-/// `request_exit` makes the process disappear (a cooperative app).
 #[cfg(any(test, feature = "testutil"))]
 #[derive(Default)]
 pub struct FakeProcesses {
@@ -241,7 +209,6 @@ impl FakeProcesses {
             measured: Mutex::new(Vec::new()),
         }
     }
-    /// A source whose processes carry memory / CPU / exe figures.
     pub fn with_details(details: Vec<ProcDetail>, terminate_closes: bool) -> Self {
         let procs = details
             .iter()

@@ -1,6 +1,4 @@
-/* Category colours for the disk analyzer. Every bar also carries a text label and a
-   percentage, so colour is never the only signal. Contrast against the card surface is
-   at least 3:1 in both themes. Same theme switch as index.css. */
+/* Category colours for the disk analyzer. */
 :root {
   --cat-pictures: #0072b2;
   --cat-music: #c2410c;

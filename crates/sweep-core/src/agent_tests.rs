@@ -1,4 +1,4 @@
-//! The agent state machine against a fake clock, scripted processes and a recording notifier.
+// The agent state machine against a fake clock, scripted processes and a recording notifier.
 
 use super::*;
 use crate::clock::LocalTime;
@@ -19,7 +19,6 @@ struct FakeClock {
 impl FakeClock {
     fn new() -> Arc<Self> {
         Arc::new(Self {
-            // 2024-01-03 12:00:00 UTC
             ms: AtomicU64::new(1_704_283_200_000),
             local: Mutex::new(None),
         })
@@ -56,7 +55,6 @@ impl Recorder {
     }
 }
 
-/// A process list the test can change between polls.
 #[derive(Default)]
 struct Procs(Mutex<Vec<String>>);
 
@@ -126,7 +124,6 @@ impl Bed {
     fn set(&self, f: impl FnOnce(&mut Settings)) {
         settings::update(&self.ctx, f).unwrap();
     }
-    /// Chrome cache with `mb` megabytes of junk.
     fn chrome_junk(&self, mb: usize) -> std::path::PathBuf {
         let p = self.fx.chromium_profile(Chromium::Chrome, "Default");
         self.fx.file(p.cache.join("Cache/Cache_Data/big"), mb * MB);
@@ -147,8 +144,6 @@ fn notified(ev: &[Event]) -> usize {
         .filter(|e| matches!(e, Event::Notified { .. }))
         .count()
 }
-
-// ---------------------------------------------------------------- junk threshold
 
 #[test]
 fn over_threshold_notifies_once_then_rate_limits() {
@@ -171,17 +166,14 @@ fn over_threshold_notifies_once_then_rate_limits() {
         b.notes.bodies()
     );
 
-    // Five minutes later: checked again, but no second notification.
     b.clock.advance(5 * 60_000);
     let ev = a.tick();
     assert!(ev.iter().any(|e| matches!(e, Event::JunkChecked { .. })));
     assert_eq!(notified(&ev), 0);
 
-    // Eleven and a half hours after the first: still limited.
     b.clock.advance(11 * 3_600_000 + 20 * 60_000);
     assert_eq!(notified(&a.tick()), 0);
 
-    // Past twelve hours: notifies again.
     b.clock.advance(40 * 60_000);
     assert_eq!(notified(&a.tick()), 1);
     assert_eq!(b.notes.bodies().len(), 2);
@@ -195,7 +187,6 @@ fn junk_growth_of_more_than_half_breaks_the_rate_limit() {
     let mut a = b.agent(0);
     assert_eq!(notified(&a.tick()), 1);
 
-    // 2 MB -> 3 MB is exactly +50%: not more than 50%.
     let p = b.fx.chromium_profile(Chromium::Chrome, "Default");
     b.fx.file(p.cache.join("Cache/Cache_Data/more"), MB);
     b.clock.advance(5 * 60_000);
@@ -214,7 +205,6 @@ fn junk_growth_of_more_than_half_breaks_the_rate_limit() {
         "{bytes} bytes is not more than +50% of 2 MB"
     );
 
-    // Add enough to clear the +50% line.
     b.fx.file(p.cache.join("Cache/Cache_Data/more2"), 2 * MB);
     b.clock.advance(5 * 60_000);
     assert_eq!(notified(&a.tick()), 1);
@@ -224,7 +214,6 @@ fn junk_growth_of_more_than_half_breaks_the_rate_limit() {
 fn under_threshold_or_notify_off_or_disabled_stays_quiet() {
     let b = bed();
     b.chrome_junk(2);
-    // Threshold above the junk.
     b.smart(|s| s.threshold_mb = 50);
     let mut a = b.agent(0);
     let ev = a.tick();
@@ -237,7 +226,6 @@ fn under_threshold_or_notify_off_or_disabled_stays_quiet() {
     )));
     assert_eq!(notified(&ev), 0);
 
-    // Over the threshold but notifications are off.
     b.smart(|s| {
         s.threshold_mb = 1;
         s.notify = false;
@@ -253,7 +241,6 @@ fn under_threshold_or_notify_off_or_disabled_stays_quiet() {
     )));
     assert!(b.notes.bodies().is_empty());
 
-    // Smart cleaning off: nothing is even measured.
     b.set(|s| {
         s.smart.enabled = false;
         s.smart.notify = true;
@@ -285,10 +272,8 @@ fn auto_clean_removes_the_junk_and_says_so() {
         !bodies[0].contains("found"),
         "no separate 'found' notice: {bodies:?}"
     );
-    // History records who did it.
     let h = history::list(&b.ctx, Some(1));
     assert_eq!(h[0].source, Source::Smart);
-    // The status line says what happened.
     assert!(a
         .status()
         .last_action
@@ -296,7 +281,6 @@ fn auto_clean_removes_the_junk_and_says_so() {
         .unwrap()
         .starts_with("Cleaned "));
 
-    // Next check finds nothing over the threshold.
     b.clock.advance(61 * 60_000);
     let ev = a.tick();
     assert!(ev.iter().any(|e| matches!(
@@ -360,8 +344,6 @@ fn the_first_check_waits_for_the_startup_delay() {
         .any(|e| matches!(e, Event::JunkChecked { .. })));
 }
 
-// ---------------------------------------------------------------- browsers
-
 fn browser_bed() -> (Bed, std::path::PathBuf, std::path::PathBuf) {
     let b = bed();
     let chrome = b.fx.populate_chromium(Chromium::Chrome, "Default");
@@ -393,23 +375,19 @@ fn poll(a: &mut Agent, b: &Bed, names: &[&str]) -> Vec<Event> {
 #[test]
 fn browser_close_is_debounced_and_cleans_only_that_browser() {
     let (b, chrome_file, firefox_file) = browser_bed();
-    // Long startup delay: only browser polling is under test here.
     let mut a = b.agent(3_600_000);
     b.procs.set(&["chrome", "firefox"]);
     assert!(a.tick().is_empty(), "first poll only records the baseline");
     assert!(chrome_file.exists());
 
-    // Chrome vanishes: one poll is not enough.
     let ev = poll(&mut a, &b, &["firefox"]);
     assert!(ev.is_empty(), "{ev:?}");
     assert!(chrome_file.exists());
 
-    // It comes back (a relaunch): the counter resets.
     assert!(poll(&mut a, &b, &["chrome", "firefox"]).is_empty());
     assert!(poll(&mut a, &b, &["firefox"]).is_empty());
     assert!(chrome_file.exists());
 
-    // Closed for two consecutive polls: cleaned.
     let ev = poll(&mut a, &b, &["firefox"]);
     assert!(
         ev.iter().any(|e| matches!(e, Event::BrowserCleaned { group, bytes } if group == "Google Chrome" && *bytes > 0)),
@@ -427,12 +405,10 @@ fn browser_close_is_debounced_and_cleans_only_that_browser() {
         "{bodies:?}"
     );
     assert_eq!(history::list(&b.ctx, Some(1))[0].source, Source::Smart);
-    // Chrome's history rule was in the selection too.
     let ids = &history::list(&b.ctx, Some(1))[0].rule_ids;
     assert!(ids.contains(&"chrome.cache".to_string()), "{ids:?}");
     assert!(!ids.iter().any(|i| i.starts_with("firefox")), "{ids:?}");
 
-    // Nothing more happens while it stays closed.
     assert!(poll(&mut a, &b, &["firefox"]).is_empty());
     assert!(poll(&mut a, &b, &["firefox"]).is_empty());
 }
@@ -498,15 +474,11 @@ fn a_browser_that_comes_back_within_the_debounce_window_is_not_cleaned() {
     b.procs.set(&["chrome"]);
     a.tick();
     poll(&mut a, &b, &[]);
-    // Chrome reappears exactly when the second closed poll would have fired.
     assert!(poll(&mut a, &b, &["chrome"]).is_empty());
     assert!(chrome_file.exists());
-    // And the count starts over afterwards.
     assert!(poll(&mut a, &b, &[]).is_empty());
     assert!(chrome_file.exists());
 }
-
-// ---------------------------------------------------------------- enforce + once
 
 #[test]
 fn enforce_runs_on_its_own_cadence() {
@@ -523,7 +495,6 @@ fn enforce_runs_on_its_own_cadence() {
     assert_eq!(enforced(&a.tick()), 0);
     b.clock.advance(60_000);
     assert_eq!(enforced(&a.tick()), 1);
-    // The setting is re-read: 1 minute now.
     b.set(|s| s.smart.enforce_sleep_minutes = 1);
     b.clock.advance(15 * 60_000);
     assert_eq!(enforced(&a.tick()), 1);
@@ -539,19 +510,15 @@ fn run_once_runs_every_task_regardless_of_cadence() {
         s.clean_on_browser_close = vec!["Google Chrome".into()];
     });
     let mut a = b.agent(3_600_000);
-    // Chrome is gone from the very first poll: never seen running, so not cleaned...
     let ev = a.run_once(3);
     assert!(ev.iter().any(|e| matches!(e, Event::JunkChecked { .. })));
     assert!(ev.iter().any(|e| matches!(e, Event::Enforced { .. })));
     assert!(chrome_file.exists());
-    // ...and the normal cadence is untouched by run_once's forced pass.
     assert!(a
         .tick()
         .iter()
         .all(|e| !matches!(e, Event::JunkChecked { .. })));
 }
-
-// ---------------------------------------------------------------- lock + status
 
 #[test]
 fn the_lock_admits_one_agent_at_a_time() {
@@ -575,7 +542,6 @@ fn the_status_file_is_written_and_running_is_checked_against_the_lock() {
     let b = bed();
     b.chrome_junk(2);
     b.smart(|s| s.notify = false);
-    // No agent has ever run.
     let s = read_status(&b.ctx);
     assert!(!s.running && s.since.is_none());
 
@@ -588,7 +554,6 @@ fn the_status_file_is_written_and_running_is_checked_against_the_lock() {
     assert_eq!(s.since.as_deref(), Some("2024-01-03T12:00:00Z"));
     assert_eq!(s.last_check.as_deref(), Some("2024-01-03T12:00:00Z"));
     assert!(s.last_junk_bytes.unwrap() >= 2 * MB as u64);
-    // The file is JSON with camelCase keys, written atomically (no temp files left).
     let text = fs::read_to_string(b.ctx.env.data_dir.join(STATUS_FILE)).unwrap();
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["running"], true);
@@ -600,7 +565,6 @@ fn the_status_file_is_written_and_running_is_checked_against_the_lock() {
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 
-    // Graceful shutdown.
     a.shutdown();
     drop(lock);
     let s = read_status(&b.ctx);
@@ -612,11 +576,10 @@ fn the_status_file_is_written_and_running_is_checked_against_the_lock() {
 fn a_crashed_agents_leftover_status_does_not_claim_to_be_running() {
     let b = bed();
     let mut a = b.agent(0);
-    a.tick(); // writes running: true
+    a.tick();
     let raw: serde_json::Value =
         serde_json::from_slice(&fs::read(b.ctx.env.data_dir.join(STATUS_FILE)).unwrap()).unwrap();
     assert_eq!(raw["running"], true);
-    // No lock is held (the process "crashed"): the verified status says stopped.
     assert!(!read_status(&b.ctx).running);
 }
 

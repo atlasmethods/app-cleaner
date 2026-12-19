@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::duplicates` (serde camelCase). */
+// Mirrors `sweep_core::features::duplicates` (serde camelCase).
 export const DUPLICATES_METHODS = [
   'duplicates.scan',
   'duplicates.groups',
@@ -31,7 +31,6 @@ export interface DupScanParams {
 export interface DupFile {
   path: string;
   bytes: number;
-  /** Unix seconds. */
   modified: number;
 }
 

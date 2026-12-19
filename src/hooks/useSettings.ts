@@ -1,3 +1,4 @@
+// Hook that loads and saves app settings.
 import { useCallback, useEffect, useState } from 'react';
 import type { Settings, SettingsPatch } from '../api/settings';
 import { ApiCallError, call } from '../lib/transport';
@@ -7,16 +8,13 @@ export interface UseSettings {
   settings: Settings | null;
   error: ApiCallError | null;
   loading: boolean;
-  /** Merge-patch the settings on the server; resolves with the new settings, or undefined on error. */
   patch: (p: SettingsPatch) => Promise<Settings | undefined>;
   reload: () => Promise<void>;
   clearError: () => void;
 }
 
-/** Loads `settings.get` and keeps the returned copy in sync with every `settings.set`. */
 export function useSettings(): UseSettings {
   const get = useCall<Settings>('settings.get');
-  // The newest copy returned by `settings.set`; supersedes what `settings.get` returned.
   const [saved, setSaved] = useState<Settings | null>(null);
   const [patchError, setPatchError] = useState<ApiCallError | null>(null);
 
