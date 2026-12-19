@@ -1,8 +1,4 @@
-//! freedesktop.org Desktop Entry parsing: just enough to find the program a launcher starts.
-//!
-//! Follows the Desktop Entry specification: `Exec` is a string value (`\s \n \t \r \\` escapes)
-//! that is then split into arguments with double-quote quoting (inside quotes `\" \` \$ \\` are
-//! escapes), and field codes (`%f %F %u %U %i %c %k ...`) are placeholders, not text.
+// freedesktop.org Desktop Entry parsing: just enough to find the program a launcher starts.
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Entry {
@@ -13,7 +9,6 @@ pub struct Entry {
     pub path: Option<String>,
 }
 
-/// Parse the `[Desktop Entry]` group (other groups, e.g. `[Desktop Action x]`, are ignored).
 pub fn parse(content: &str) -> Entry {
     let mut e = Entry::default();
     let mut in_main = false;
@@ -34,7 +29,7 @@ pub fn parse(content: &str) -> Entry {
         };
         let (k, v) = (k.trim(), v.trim());
         if k.contains('[') {
-            continue; // localized keys
+            continue;
         }
         let slot = match k {
             "Name" => &mut e.name,
@@ -51,7 +46,6 @@ pub fn parse(content: &str) -> Entry {
     e
 }
 
-/// Undo the value-level escapes (`\s`, `\n`, `\t`, `\r`, `\\`).
 pub fn unescape_value(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut it = s.chars();
@@ -76,8 +70,6 @@ pub fn unescape_value(s: &str) -> String {
     out
 }
 
-/// Split an `Exec` value into arguments (quotes removed, escapes resolved, field codes kept).
-/// `None` for an unterminated quote.
 pub fn split_exec(exec: &str) -> Option<Vec<String>> {
     let s = unescape_value(exec);
     let mut args: Vec<String> = Vec::new();
@@ -117,8 +109,6 @@ pub fn split_exec(exec: &str) -> Option<Vec<String>> {
     Some(args)
 }
 
-/// Remove field codes: `%%` becomes `%`, `%f`, `%U`... vanish, and an argument that consisted of
-/// nothing else disappears.
 pub fn strip_field_codes(args: Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
     for a in args {
@@ -150,13 +140,10 @@ pub fn strip_field_codes(args: Vec<String>) -> Vec<String> {
     out
 }
 
-/// What a launcher really starts.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExecTarget {
     Program(String),
-    /// `flatpak run ... org.example.App`
     Flatpak(String),
-    /// Too exotic to judge.
     Unknown,
 }
 
@@ -186,7 +173,6 @@ pub fn is_flatpak_app_id(s: &str) -> bool {
         })
 }
 
-/// Look through `env [VAR=x]... prog` and `flatpak run app`.
 pub fn exec_target(args: &[String]) -> ExecTarget {
     let mut i = 0;
     if args.first().is_some_and(|a| basename(a) == "env") {
@@ -196,7 +182,7 @@ pub fn exec_target(args: &[String]) -> ExecTarget {
             if a == "-i" || a == "--ignore-environment" || is_env_assignment(a) {
                 i += 1;
             } else if a.starts_with('-') {
-                return ExecTarget::Unknown; // -u, -S, -C, ...: not judged
+                return ExecTarget::Unknown;
             } else {
                 break;
             }
@@ -206,7 +192,6 @@ pub fn exec_target(args: &[String]) -> ExecTarget {
         return ExecTarget::Unknown;
     };
     if basename(prog) == "flatpak" && args.get(i + 1).map(String::as_str) == Some("run") {
-        // Options that take their value in the next argument are not handled: give up.
         for a in &args[i + 2..] {
             if a.starts_with("--") && a.contains('=') {
                 continue;
@@ -231,7 +216,6 @@ pub fn exec_target(args: &[String]) -> ExecTarget {
     ExecTarget::Program(prog.clone())
 }
 
-/// `Exec` / `TryExec` of a parsed entry -> target.
 pub fn target_of_exec(exec: &str) -> ExecTarget {
     match split_exec(exec) {
         Some(args) => exec_target(&strip_field_codes(args)),
@@ -257,7 +241,6 @@ mod tests {
         assert_eq!(e.exec.as_deref(), Some("foo %U"));
         assert_eq!(e.try_exec.as_deref(), Some("/usr/bin/foo"));
         assert_eq!(e.path.as_deref(), Some("/opt/foo"));
-        // first definition wins
         assert_eq!(
             parse("[Desktop Entry]\nExec=a\nExec=b\n").exec.as_deref(),
             Some("a")
@@ -287,14 +270,11 @@ mod tests {
             args(r#"sh -c "echo \"hi\" \$HOME""#),
             ["sh", "-c", r#"echo "hi" $HOME"#]
         );
-        // the value-level `\s` is applied first, so it can be part of a quoted argument...
         assert_eq!(args(r#""/opt/a\sb/app" x"#), ["/opt/a b/app", "x"]);
-        // ...and separates arguments when it is not quoted
         assert_eq!(args(r"/opt/a\sb/app x"), ["/opt/a", "b/app", "x"]);
         assert_eq!(args(r#""a b" "" c"#), ["a b", "", "c"]);
         assert!(split_exec(r#""unterminated"#).is_none());
         assert_eq!(unescape_value(r"a\\b\sc\nd\q"), "a\\b c\nd\\q");
-        // level-2 escape of a backslash inside quotes
         assert_eq!(args(r#""a\\\\b""#), [r"a\b"]);
     }
 

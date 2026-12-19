@@ -1,7 +1,4 @@
-//! ClearSweep core: all cleaning logic lives here, free of UI/transport dependencies.
-//!
-//! Every feature exposes JSON-in / JSON-out methods through the [`api`] registry, which
-//! is shared by the desktop app (Tauri IPC), the browser server (HTTP) and the CLI.
+// ClearSweep core: all cleaning logic lives here, free of UI/transport dependencies.
 
 pub mod agent;
 pub mod api;

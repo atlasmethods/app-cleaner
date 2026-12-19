@@ -1,3 +1,4 @@
+// Schedule sheet for the schedules page.
 import { useEffect, useMemo, useState } from 'react';
 import type { GroupInfo, RulesListing } from '../../api/cleaner';
 import type { Schedule } from '../../api/scheduler';
@@ -17,11 +18,9 @@ import {
 import { ApiCallError, call } from '../../lib/transport';
 
 interface Props {
-  /** The schedule being edited, or null for a new one. */
   editing: Schedule | null;
   others: Schedule[];
   onClose: () => void;
-  /** Called with the saved schedule. */
   onSaved: (s: Schedule) => void;
 }
 
@@ -38,7 +37,6 @@ export function ScheduleSheet({ editing, others, onClose, onSaved }: Props) {
   const [error, setError] = useState<ApiCallError | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // The rule list is only needed to pick specific things to clean.
   const custom = draft.rules !== null;
   useEffect(() => {
     if (!custom || groups) return;

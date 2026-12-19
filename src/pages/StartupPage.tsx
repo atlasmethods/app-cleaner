@@ -1,3 +1,4 @@
+// Startup page.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EllipsisVertical, Lock, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { RemoveResult, RestoreStartupResult, SetEnabledResult, StartupItem, StartupKind } from '../api/startup';
@@ -48,7 +49,6 @@ export default function StartupPage() {
   }, [load]);
 
   const kinds = useMemo(() => (items ? kindsPresent(items, showSystem) : []), [items, showSystem]);
-  // A chip that disappeared (for example after deleting its last item) falls back to All.
   const activeKind = kind === 'all' || kinds.some((k) => k.kind === kind) ? kind : 'all';
   const shown = useMemo(
     () => (items ? visibleItems(items, { query, kind: activeKind, showSystem }) : []),
@@ -74,7 +74,6 @@ export default function StartupPage() {
   };
 
   const requestToggle = (item: StartupItem, enabled: boolean) => {
-    // Machine-wide items and ones with a warning are confirmed; personal ones flip at once.
     if (item.scope === 'system' || item.warning) setPending({ kind: 'toggle', item, enabled });
     else void applyToggle(item, enabled);
   };
@@ -99,7 +98,6 @@ export default function StartupPage() {
     }
   };
 
-  /** Put a just-deleted item back from its backup. */
   const undoDelete = async (backupId: string, name: string) => {
     setNote(null);
     setActionError(null);
@@ -113,7 +111,6 @@ export default function StartupPage() {
           : { ok: false, text: `${name} was not put back: ${r.notes.join('; ') || 'nothing to restore'}.` },
       );
     } catch (e) {
-      // Kept so it can be tried again.
       setNote({ ok: true, text: `${name} was deleted. Backup saved as ${backupId}.`, undo: { backupId, name } });
       setActionError(ApiCallError.from(e));
     } finally {

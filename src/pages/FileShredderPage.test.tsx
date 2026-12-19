@@ -1,3 +1,4 @@
+// Tests for FileShredderPage.
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -75,7 +76,6 @@ describe('FileShredderPage', () => {
     expect(api.current.paramsOf('secure_delete.delete')).toEqual([{ paths: ['/a/one.txt', '/a/two.txt'], passes: 7 }]);
     expect(screen.getByTestId('shredder-summary')).toHaveTextContent('Shredded 1 item (2.0 KB). 1 could not be shredded.');
     expect(screen.getByTestId('shredder-result-failed')).toHaveTextContent('refused: path is protected');
-    // only the failed path stays selected
     expect(screen.getAllByTestId('shredder-item')).toHaveLength(1);
     expect(screen.getByTestId('shredder-item')).toHaveTextContent('/a/two.txt');
   });

@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::software_updater` (serde camelCase). */
+// Mirrors `sweep_core::features::software_updater` (serde camelCase).
 export const SOFTWARE_UPDATER_METHODS = [
   'software_updater.list',
   'software_updater.update',

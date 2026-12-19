@@ -1,3 +1,4 @@
+// Options sheet for the duplicates page.
 import { Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import type { MatchBy } from '../../api/duplicates';

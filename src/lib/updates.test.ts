@@ -1,3 +1,4 @@
+// Tests for updates.ts.
 import { describe, expect, it } from 'vitest';
 import type { UpdateEntry } from '../api/software_updater';
 import { driverSourceLabel, driverVersions } from './drivers';

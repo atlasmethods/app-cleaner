@@ -1,3 +1,4 @@
+// Clean page.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Sparkles, Trash2 } from 'lucide-react';
 import type {
@@ -47,7 +48,6 @@ export default function CleanPage() {
   const clean = useCall<CleanReport, CleanParams>('cleaner.clean');
   const { settings, patch, error: settingsError, clearError } = useSettings();
 
-  // `null` = untouched by the user: follow whatever the server says is enabled.
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [openResults, setOpenResults] = useState<Set<string>>(new Set());
@@ -76,7 +76,6 @@ export default function CleanPage() {
     void runRules();
   }, [runRules]);
 
-  // Selection changes are saved one at a time, in click order.
   const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const persist = useCallback(
     (next: Set<string>) => {
@@ -108,8 +107,6 @@ export default function CleanPage() {
   const onToggleRule = (r: RuleInfo) => requestPlan(planRuleToggle(r, selected));
   const onToggleGroup = (g: GroupInfo) => requestPlan(planGroupToggle(g, selected));
 
-  // ------------------------------------------------------------ analyze / clean
-
   const startAnalyze = async () => {
     if (!listing) return;
     const ids = orderedSelection(listing, selected);
@@ -132,7 +129,6 @@ export default function CleanPage() {
     setSummary(merged);
     analyze.reset();
     setAnalyzedFor(null);
-    // Only an "ask" policy lets the user decide now; "skip" and "always" were applied server-side.
     if (settings?.closeBrowsers === 'ask' && !previous) {
       const apps = blockedApps(merged);
       if (apps.length > 0) setBlocked(apps);
@@ -158,7 +154,6 @@ export default function CleanPage() {
   const errors = [rules.error, analyze.error, clean.error, settingsError];
   const firstError = errors.find((e) => e !== null) ?? null;
 
-  // The rule list is long: after an analysis or a clean, bring the outcome into view.
   const resultsRef = useRef<HTMLDivElement>(null);
   const outcome = report && !analyze.loading ? report : summary && !busy ? summary : null;
   useEffect(() => {

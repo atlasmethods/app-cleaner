@@ -1,15 +1,4 @@
-//! Safety layer used by every destructive operation in ClearSweep.
-//!
-//! * [`Protected`] / [`is_protected`]: paths that must never be deleted (filesystem
-//!   roots, the home directory, OS directories, `~/.ssh`, ...).
-//! * [`ExcludeSet`]: the user's exclusion list (absolute paths or globs).
-//! * [`SafeDeleter`]: the only way features remove files. It resolves the *parent* of
-//!   the target (never the leaf, so a symlink is removed as a link and never followed),
-//!   demands that the result lies strictly below an allowed base directory, and refuses
-//!   protected and excluded paths.
-//!
-//! Directory walking anywhere in the app must use `walkdir` with
-//! `follow_links(false)` and `same_file_system(true)`.
+// Safety layer used by every destructive operation in ClearSweep.
 
 use std::collections::HashSet;
 use std::fs;
@@ -23,10 +12,8 @@ use crate::ctx::{Env, Os};
 use crate::error::{ApiError, Result};
 use crate::features::settings::Settings;
 
-/// Whether path comparison must ignore case (Windows and default macOS volumes).
 const CASE_INSENSITIVE: bool = cfg!(any(windows, target_os = "macos"));
 
-/// Lexically normalize: drop `.`, resolve `..` where possible. Never touches the disk.
 pub fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
@@ -38,7 +25,6 @@ pub fn normalize(path: &Path) -> PathBuf {
                     out.pop();
                 }
                 Some(Component::ParentDir) | None => out.push(".."),
-                // `..` at the root stays at the root.
                 Some(_) => {}
             },
             Component::Normal(p) => out.push(p),
@@ -47,8 +33,6 @@ pub fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// Strip the Windows verbatim prefix (`\\?\C:\x` -> `C:\x`) so canonical paths compare
-/// equal to the paths we derive from the environment.
 fn simplify(p: PathBuf) -> PathBuf {
     #[cfg(windows)]
     {
@@ -63,13 +47,10 @@ fn simplify(p: PathBuf) -> PathBuf {
     p
 }
 
-/// `fs::canonicalize` with verbatim prefixes removed.
 pub fn canonicalize(p: &Path) -> io::Result<PathBuf> {
     fs::canonicalize(p).map(simplify)
 }
 
-/// Comparable form of a normalized path: components, lower-cased when the FS is
-/// case-insensitive.
 fn key_of(p: &Path) -> Vec<String> {
     p.components()
         .map(|c| {
@@ -83,7 +64,6 @@ fn key_of(p: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Comparable key for an arbitrary path (normalized, case-folded where needed).
 pub fn key_of_path(p: &Path) -> Vec<String> {
     key_of(&normalize(p))
 }
@@ -92,17 +72,14 @@ fn key_starts_with(key: &[String], prefix: &[String]) -> bool {
     key.len() >= prefix.len() && key[..prefix.len()] == *prefix
 }
 
-/// True when `child` is `base` or lies below it (component-wise, after normalization).
 pub fn is_within(child: &Path, base: &Path) -> bool {
     key_starts_with(&key_of(&normalize(child)), &key_of(&normalize(base)))
 }
 
-/// Does the normalized path have no directory components at all (`/`, `C:\`, `C:`)?
 fn is_fs_root(p: &Path) -> bool {
     !p.components().any(|c| matches!(c, Component::Normal(_)))
 }
 
-/// Expand a leading `~` to the home directory.
 pub fn expand_tilde(env: &Env, s: &str) -> PathBuf {
     if s == "~" {
         return env.home.clone();
@@ -258,15 +235,11 @@ impl Protected {
         }
     }
 
-    /// Is `path` inside an operating-system tree (`/usr`, `C:\Windows`, ...)?
     pub fn in_system_tree(&self, path: &Path) -> bool {
         let k = key_of(&normalize(path));
         self.system_trees.iter().any(|t| key_starts_with(&k, t))
     }
 
-    /// Why `path` may not be used as a user-defined "include" folder, if it may not.
-    /// Stricter than [`Protected::is_protected`]: user rules run without our own vetting,
-    /// so they may not reach into OS trees or wipe whole configuration/cache roots.
     pub fn include_violation(&self, path: &Path) -> Option<&'static str> {
         if self.is_protected(path) {
             return Some("is a protected folder");
@@ -280,7 +253,6 @@ impl Protected {
         None
     }
 
-    /// Lexical check (the caller resolves symlinks in the parent first when it matters).
     pub fn is_protected(&self, path: &Path) -> bool {
         let n = normalize(path);
         if n.as_os_str().is_empty() || is_fs_root(&n) {
@@ -291,15 +263,10 @@ impl Protected {
     }
 }
 
-/// Convenience one-shot check. Prefer building a [`Protected`] once in loops.
 pub fn is_protected(env: &Env, path: &Path) -> bool {
     Protected::new(env).is_protected(path)
 }
 
-// ---------------------------------------------------------------- exclusions
-
-/// The user's exclusion list. A pattern is an absolute path or glob (`~` expanded); a
-/// pattern naming a directory excludes everything beneath it.
 #[derive(Default)]
 pub struct ExcludeSet {
     globs: Option<GlobSet>,
@@ -447,7 +414,6 @@ impl SafeError {
     pub fn is_excluded(&self) -> bool {
         matches!(self, SafeError::Refused(Refusal::Excluded, _))
     }
-    /// The target vanished before we got to it (benign race with the owning app).
     pub fn is_not_found(&self) -> bool {
         matches!(self, SafeError::Io(e) if e.kind() == io::ErrorKind::NotFound)
     }
@@ -473,7 +439,6 @@ impl From<io::Error> for SafeError {
     }
 }
 
-/// Short human-readable text for an I/O error (no OS error number noise for the common cases).
 pub fn io_message(e: &io::Error) -> String {
     match e.kind() {
         io::ErrorKind::PermissionDenied => "permission denied".to_string(),
@@ -482,7 +447,6 @@ pub fn io_message(e: &io::Error) -> String {
     }
 }
 
-/// Shared, immutable safety configuration for one operation.
 pub struct Safety {
     pub protected: Protected,
     pub excludes: ExcludeSet,
@@ -497,8 +461,6 @@ impl Safety {
     }
 }
 
-/// Result of resolving a candidate: the canonical-parent-based path and the leaf's own
-/// (non-followed) metadata.
 pub struct Resolved {
     pub path: PathBuf,
     pub meta: fs::Metadata,
@@ -508,13 +470,10 @@ pub struct SafeDeleter {
     safety: Arc<Safety>,
     base: PathBuf,
     base_key: Vec<String>,
-    /// `Some(passes)` = overwrite regular files before unlinking.
     secure_passes: Option<u32>,
 }
 
 impl SafeDeleter {
-    /// `allowed_base` must exist; it is canonicalized. Deletion of the base itself, or
-    /// of anything outside it, is refused. A protected base is refused outright.
     pub fn new(env: &Env, allowed_base: &Path, excludes: ExcludeSet) -> Result<Self> {
         Self::with_safety(Arc::new(Safety::new(env, excludes)), allowed_base)
     }
@@ -523,9 +482,6 @@ impl SafeDeleter {
         Self::build(safety, allowed_base, false)
     }
 
-    /// For explicit, user-selected targets (secure delete): the base is only the parent
-    /// directory of the selection, which may legitimately be a protected folder such as
-    /// `~/Documents`. Every individual path is still checked against the protected set.
     pub fn for_selection(safety: Arc<Safety>, parent_dir: &Path) -> Result<Self> {
         Self::build(safety, parent_dir, true)
     }
@@ -561,7 +517,6 @@ impl SafeDeleter {
         })
     }
 
-    /// Overwrite regular files with `passes` passes before unlinking them.
     pub fn with_secure(mut self, passes: u32) -> Self {
         self.secure_passes = Some(passes);
         self
@@ -575,9 +530,6 @@ impl SafeDeleter {
         &self.safety
     }
 
-    /// Resolve `path` and apply every policy check without touching the filesystem
-    /// (other than reading metadata). Used by analysis so it reports exactly what a
-    /// real deletion would accept.
     pub fn check(&self, path: &Path) -> std::result::Result<Resolved, SafeError> {
         let refuse = |r: Refusal| SafeError::Refused(r, path.to_path_buf());
         if !path.is_absolute() {
@@ -589,7 +541,6 @@ impl SafeDeleter {
             .ok_or_else(|| refuse(Refusal::NoFileName))?
             .to_os_string();
         let parent = lex.parent().ok_or_else(|| refuse(Refusal::NoFileName))?;
-        // Canonicalize the PARENT only: the leaf may be a symlink and must stay one.
         let resolved = canonicalize(parent)?.join(&name);
         let rkey = key_of(&resolved);
         if rkey.len() <= self.base_key.len() || !key_starts_with(&rkey, &self.base_key) {
@@ -609,8 +560,6 @@ impl SafeDeleter {
         })
     }
 
-    /// Remove a file or symlink (never a real directory). Returns the bytes freed
-    /// (0 for symlinks and special files).
     pub fn remove_file(&self, path: &Path) -> std::result::Result<u64, SafeError> {
         let r = self.check(path)?;
         let ft = r.meta.file_type();
@@ -618,8 +567,6 @@ impl SafeDeleter {
             return Err(SafeError::Refused(Refusal::IsDirectory, path.to_path_buf()));
         }
         let bytes = if ft.is_file() { r.meta.len() } else { 0 };
-        // A file with several hard links is only unlinked: overwriting it would also
-        // destroy the content behind its other names.
         if ft.is_file() && crate::features::secure_delete::link_count(&r.meta) <= 1 {
             if let Some(passes) = self.secure_passes {
                 crate::features::secure_delete::secure_delete_file(
@@ -635,7 +582,6 @@ impl SafeDeleter {
         Ok(bytes)
     }
 
-    /// Remove an empty directory (`remove_dir` fails on non-empty ones).
     pub fn remove_empty_dir(&self, path: &Path) -> std::result::Result<(), SafeError> {
         let r = self.check(path)?;
         if !r.meta.file_type().is_dir() {
@@ -710,7 +656,6 @@ mod tests {
             e.sys_path("/boot"),
             e.data_dir.clone(),
             e.data_dir.join("settings.json"),
-            // lexical tricks
             e.home.join("x").join(".."),
             e.home.join("Documents").join("."),
         ] {
@@ -759,7 +704,6 @@ mod tests {
         ] {
             assert!(p.include_violation(&ok).is_none(), "{ok:?}");
         }
-        // The Windows system trees, checked with the OS forced to Windows.
         let (_d2, mut w) = env();
         w.os = Os::Windows;
         let pw = Protected::new(&w);
@@ -908,7 +852,6 @@ mod tests {
         let err = d.remove_file(&base.join("dirlink").join("f")).unwrap_err();
         assert!(matches!(err, SafeError::Refused(Refusal::OutsideBase, _)));
         assert!(outside_dir.join("f").exists());
-        // remove_file on a symlink-to-dir removes only the link
         d.remove_file(&base.join("dirlink")).unwrap();
         assert!(outside_dir.join("f").exists());
     }
@@ -916,11 +859,9 @@ mod tests {
     #[test]
     fn deleter_refuses_protected_and_excluded() {
         let (_d, e) = env();
-        // A base that is itself protected is refused.
         assert!(SafeDeleter::new(&e, &e.home, ExcludeSet::empty()).is_err());
         assert!(SafeDeleter::new(&e, &e.home.join("Documents"), ExcludeSet::empty()).is_err());
         assert!(SafeDeleter::new(&e, Path::new("/"), ExcludeSet::empty()).is_err());
-        // Protected item below an allowed base: ~/.ssh under a (silly) base of home's parent.
         let base = e.home.join("b");
         fs::create_dir_all(&base).unwrap();
         let keep = base.join("keep");
@@ -936,14 +877,11 @@ mod tests {
     #[test]
     fn protected_item_inside_base_is_refused() {
         let (_d, e) = env();
-        // base = home/.ssh's parent is home (protected), so use root/var/lib style:
         let base = e.sys_path("/var/lib");
         fs::create_dir_all(&base).unwrap();
         let d = deleter(&e, &base, &[]);
-        // /var/lib is allowed as a base; its parent /var is protected (exact) but children are fine.
         fs::write(base.join("f"), "x").unwrap();
         d.remove_file(&base.join("f")).unwrap();
-        // ssh keys are protected wherever the base is
         let ssh = e.home.join(".ssh");
         fs::create_dir_all(&ssh).unwrap();
         fs::write(ssh.join("id"), "k").unwrap();

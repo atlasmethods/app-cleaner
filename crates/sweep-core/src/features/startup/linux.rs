@@ -1,15 +1,4 @@
-//! Linux startup items: XDG autostart entries, systemd services and `@reboot` cron lines.
-//!
-//! - **XDG autostart** (`~/.config/autostart/*.desktop`, `/etc/xdg/autostart/*.desktop`).
-//!   A user file replaces the system file of the same name. Disabling a user entry sets
-//!   `Hidden=true` in place (every other byte of the file is untouched); disabling a system
-//!   entry writes a user override that is a copy of the system file plus `Hidden=true` (the
-//!   XDG way, no root needed). Enabling removes the `Hidden` line again and deletes an
-//!   override that has become a plain copy of the system file.
-//! - **systemd** units through `systemctl` (`--user` needs no privileges; system units are
-//!   changed elevated).
-//! - **cron**: `@reboot` lines from `crontab -l`. Disabling prefixes the line with
-//!   [`CRON_PREFIX`]; every other line is written back exactly as it was.
+// Linux startup items: XDG autostart entries, systemd services and `@reboot` cron lines.
 
 use std::collections::HashMap;
 use std::fs;
@@ -27,20 +16,16 @@ use super::model::{Entry, Kind, Scope, StartupItem, Target};
 
 pub const CRON_PREFIX: &str = "# clearsweep-disabled: ";
 
-// ---------------------------------------------------------------- .desktop files
-
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Desktop {
     pub name: Option<String>,
     pub exec: Option<String>,
     pub icon: Option<String>,
     pub hidden: bool,
-    /// `X-GNOME-Autostart-enabled`
     pub gnome_enabled: Option<bool>,
 }
 
 impl Desktop {
-    /// Autostart state: `OnlyShowIn` / `NotShowIn` are deliberately ignored.
     pub fn enabled(&self) -> bool {
         !self.hidden && self.gnome_enabled != Some(false)
     }
@@ -88,7 +73,6 @@ pub fn parse_desktop(text: &str) -> Desktop {
     d
 }
 
-/// Range of line indices belonging to the `[Desktop Entry]` group (header excluded).
 fn entry_group(lines: &[&str]) -> Option<(usize, usize)> {
     let start = lines.iter().position(|l| l.trim() == "[Desktop Entry]")? + 1;
     let end = lines[start..]
@@ -106,8 +90,6 @@ fn eol_of(line: &str) -> &'static str {
     }
 }
 
-/// `text` with `Hidden=true` set in the `[Desktop Entry]` group. Everything else is kept
-/// byte for byte.
 pub fn set_hidden(text: &str) -> Result<String> {
     let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
     let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
@@ -130,7 +112,6 @@ pub fn set_hidden(text: &str) -> Result<String> {
     if found {
         return Ok(lines.concat());
     }
-    // Insert after the last non-blank line of the group.
     let mut at = start;
     for (i, l) in lines[start..end].iter().enumerate() {
         if !l.trim().is_empty() {
@@ -140,8 +121,6 @@ pub fn set_hidden(text: &str) -> Result<String> {
     let eol = if at > 0 { eol_of(&lines[at - 1]) } else { "\n" };
     let last_unterminated = at > 0 && !lines[at - 1].ends_with('\n');
     if last_unterminated {
-        // The group ends the file without a newline: give that line one and leave the new
-        // last line unterminated, so removing it again restores the original bytes.
         lines[at - 1].push_str(eol);
         lines.insert(at, "Hidden=true".to_string());
     } else {
@@ -150,7 +129,6 @@ pub fn set_hidden(text: &str) -> Result<String> {
     Ok(lines.concat())
 }
 
-/// `text` without `Hidden=` and `X-GNOME-Autostart-enabled=false` lines in the group.
 pub fn clear_hidden(text: &str) -> String {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let Some((start, end)) = entry_group(&lines) else {
@@ -166,7 +144,6 @@ pub fn clear_hidden(text: &str) -> String {
                 _ => false,
             };
         if drop {
-            // Removing an unterminated final line: also drop the newline we added before it.
             if !l.ends_with('\n') && i + 1 == lines.len() {
                 if let Some(prev) = out.last_mut() {
                     if prev.ends_with("\r\n") {
@@ -186,8 +163,6 @@ pub fn clear_hidden(text: &str) -> String {
 fn has_exec(text: &str) -> bool {
     parse_desktop(text).exec.is_some()
 }
-
-// ---------------------------------------------------------------- XDG collection
 
 pub fn user_autostart_dir(ctx: &Ctx) -> PathBuf {
     ctx.env.config_dir.join("autostart")
@@ -213,8 +188,6 @@ fn desktop_files(dir: &Path) -> Vec<(String, PathBuf)> {
     v
 }
 
-/// Autostart entries never to be touched: the desktop session (keyring, polkit agent,
-/// settings daemon, audio, accessibility bus...) depends on them.
 const CRITICAL_XDG_PREFIXES: &[&str] = &[
     "polkit",
     "gnome-keyring",
@@ -330,7 +303,6 @@ pub fn collect_xdg(ctx: &Ctx) -> Vec<Entry> {
     out
 }
 
-/// Remove `%f %U ...` field codes from an `Exec=` value.
 pub fn strip_field_codes(exec: &str) -> String {
     exec.split_whitespace()
         .filter(|t| !(t.len() == 2 && t.starts_with('%')))
@@ -343,7 +315,6 @@ fn write_text(path: &Path, text: &str) -> Result<()> {
         .map_err(|e| ApiError::io(format!("could not write {}: {e}", path.display())))
 }
 
-/// Delete `path` (a file inside `dir`) with the shared safety checks.
 pub fn safe_remove_file(ctx: &Ctx, dir: &Path, path: &Path) -> Result<()> {
     let d = SafeDeleter::new(&ctx.env, dir, ExcludeSet::empty())?;
     d.remove_file(path).map_err(|e| e.to_api(path))?;
@@ -384,7 +355,6 @@ pub fn xdg_set_enabled(
             }
         }
         (None, Some(s)) => {
-            // The system file itself is hidden: a user file that is not.
             if parse_desktop(&s).enabled() {
                 Ok(())
             } else {
@@ -395,10 +365,6 @@ pub fn xdg_set_enabled(
     }
 }
 
-// ---------------------------------------------------------------- systemd
-
-/// `systemctl list-unit-files` rows: `(unit, state)`. The optional third (preset) column is
-/// ignored, and rows that do not look like `name.service state` are skipped.
 pub fn parse_unit_files(out: &str) -> Vec<(String, String)> {
     out.lines()
         .filter_map(|l| {
@@ -411,23 +377,6 @@ pub fn parse_unit_files(out: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Services that must keep working for the machine to boot, log in, get a network or keep
-/// its security tooling. A prefix match (case-insensitive) on the unit name. Documented
-/// here because it is a safety policy: the UI shows these greyed out and locked.
-///
-/// - init / login: `systemd-*`, `dbus*`, `getty*`, `serial-getty*`, `console-*`, `user@*`,
-///   `user-runtime-dir@*`, `plymouth*`, `udev*`, `polkit*`, `accounts-daemon`, `rtkit-daemon`,
-///   `upower`, `udisks2`, `logrotate`
-/// - display managers: `gdm*`, `sddm`, `lightdm`, `lxdm`, `greetd`, `display-manager`
-/// - network: `networkmanager*`, `network*`, `wpa_supplicant*`, `iwd`, `dhcpcd`, `dhclient`,
-///   `resolvconf`, `connman`, `netplan*`, `ifup*`
-/// - security: `apparmor`, `ufw`, `firewalld`, `nftables`, `iptables`, `netfilter-persistent`,
-///   `auditd`, `selinux*`, `fail2ban`, `clamav*`, `apport`
-/// - logging / scheduling: `rsyslog`, `syslog*`, `cron`, `crond`, `anacron`, `atd`
-/// - storage: `lvm2*`, `dm-event`, `multipathd`, `mdmonitor`, `fstrim`, `swap*`, `zfs*`
-///
-/// Deliberately NOT critical (the user may reasonably choose): `ssh`/`sshd` (warned),
-/// `bluetooth`, `cups*`, `avahi-daemon`, `docker`, `snapd`, `ModemManager`, `smbd`...
 pub const CRITICAL_UNIT_PREFIXES: &[&str] = &[
     "systemd-",
     "dbus",
@@ -486,7 +435,6 @@ pub const CRITICAL_UNIT_PREFIXES: &[&str] = &[
     "zfs",
 ];
 
-/// User-session units that the desktop needs.
 const CRITICAL_USER_UNIT_PREFIXES: &[&str] = &[
     "dbus",
     "pipewire",
@@ -552,7 +500,6 @@ fn unit_dirs(ctx: &Ctx, user: bool) -> Vec<PathBuf> {
     }
 }
 
-/// `ExecStart=` of a unit file, without systemd's `-@+!:` prefixes.
 pub fn unit_exec_start(text: &str) -> Option<String> {
     text.lines().find_map(|l| {
         let v = l.trim().strip_prefix("ExecStart=")?;
@@ -602,7 +549,6 @@ pub fn collect_systemd(ctx: &Ctx) -> Vec<Entry> {
         let Ok(o) = ctx.runner.run("systemctl", args) else {
             continue;
         };
-        // A non-zero exit can still carry usable output (systemd warns about odd units).
         for (unit, state) in parse_unit_files(&o.stdout) {
             let enabled = match state.as_str() {
                 "enabled" | "enabled-runtime" => true,
@@ -697,7 +643,6 @@ pub fn cron_reboot_line(line: &str) -> Option<(bool, String)> {
 pub fn read_crontab(ctx: &Ctx) -> Option<String> {
     ctx.runner.which("crontab")?;
     let o = ctx.runner.run("crontab", &["-l"]).ok()?;
-    // Exit 1 with "no crontab for user" is the normal empty case.
     o.success().then_some(o.stdout)
 }
 
@@ -742,8 +687,6 @@ pub fn collect_cron(ctx: &Ctx) -> Vec<Entry> {
     out
 }
 
-/// The crontab text with the `nth` occurrence of `line` switched. Every other line, and the
-/// line endings, are returned exactly as they were.
 pub fn cron_toggle(text: &str, line: &str, nth: usize, enabled: bool) -> Result<String> {
     let mut count = 0usize;
     let mut done = false;
@@ -779,7 +722,6 @@ pub fn cron_toggle(text: &str, line: &str, nth: usize, enabled: bool) -> Result<
     Ok(out)
 }
 
-/// The crontab text without the `nth` occurrence of `line` (enabled or disabled form).
 pub fn cron_remove(text: &str, line: &str, nth: usize) -> Result<String> {
     let mut count = 0usize;
     let mut done = false;
@@ -803,7 +745,6 @@ pub fn cron_remove(text: &str, line: &str, nth: usize) -> Result<String> {
     Ok(out)
 }
 
-/// Install `text` as the user's crontab (`crontab <file>`: the runner has no stdin).
 pub fn install_crontab(ctx: &Ctx, text: &str) -> Result<()> {
     let mut body = text.to_string();
     if !body.is_empty() && !body.ends_with('\n') {

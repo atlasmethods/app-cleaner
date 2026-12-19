@@ -1,9 +1,9 @@
+// Hook for modal focus handling (focus trap and restore).
 import { useEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** Open modals, topmost last. Only the topmost one reacts to Escape / Tab. */
 const stack: symbol[] = [];
 let scrollLocks = 0;
 
@@ -34,12 +34,6 @@ export function focusables(root: HTMLElement): HTMLElement[] {
   );
 }
 
-/**
- * Modal behaviour for a dialog element: focus moves into it on open (to `initialFocus` when
- * given, else the first control, else the dialog itself), Tab / Shift+Tab stay inside, Escape
- * closes the topmost modal only, the page behind cannot scroll, and focus returns to the
- * previously focused element on close.
- */
 export function useModal(
   open: boolean,
   onClose: () => void,

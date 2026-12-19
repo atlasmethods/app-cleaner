@@ -1,3 +1,4 @@
+// Tests for the disk analyzer feature.
 use super::*;
 use crate::api::dispatch;
 use crate::error::ErrorCode;
@@ -10,7 +11,6 @@ use std::fs;
 struct Bed {
     _d: tempfile::TempDir,
     ctx: Ctx,
-    /// Scanned tree (never under the protected home).
     tree: PathBuf,
 }
 
@@ -44,14 +44,6 @@ fn scan(b: &Bed, paths: &[&Path]) -> Value {
     )
 }
 
-/// A tree with known sizes:
-/// pictures: a.jpg 100, sub/b.PNG 200 (300 in 2 files)
-/// music: m.mp3 1000
-/// documents: d.pdf 10, sub/deep/e.txt 20
-/// video: v.mkv 5000
-/// compressed: z.zip 40
-/// email: mail.eml 5
-/// other: noext 7, sub/x.rs 3
 fn populate(root: &Path) {
     write(&root.join("a.jpg"), 100);
     write(&root.join("sub/b.PNG"), 200);
@@ -90,7 +82,6 @@ fn scan_totals_are_exact() {
     assert_eq!(v["truncated"], false);
     assert_eq!(v["errors"]["count"], 0);
     assert!(v["scanId"].as_str().unwrap().starts_with("da-"));
-    // every category key is present even when empty
     assert_eq!(v["totals"].as_object().unwrap().len(), 7);
 }
 
@@ -147,7 +138,6 @@ fn symlinks_and_loops_are_never_followed_or_counted() {
     use std::os::unix::fs::symlink;
     let b = bed();
     write(&b.tree.join("real/one.txt"), 11);
-    // loop: real/loop -> tree, and a link to a file outside the tree
     symlink(&b.tree, b.tree.join("real/loop")).unwrap();
     let outside = b.tree.parent().unwrap().join("outside");
     write(&outside.join("big.bin"), 9999);
@@ -207,7 +197,6 @@ fn many_files_are_bounded_but_totals_stay_exact() {
         vec![39, 38, 37, 36, 35],
         "the biggest files are kept"
     );
-    // folder sizes cover ALL files, not only the stored ones
     assert_eq!(data.nodes[0].sub_files, 30);
 }
 
@@ -239,7 +228,7 @@ fn unreadable_folders_are_counted_as_errors_not_failures() {
     let locked = b.tree.join("locked");
     write(&locked.join("secret.txt"), 4);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
-    let readable_anyway = fs::read_dir(&locked).is_ok(); // running as root
+    let readable_anyway = fs::read_dir(&locked).is_ok();
     let v = scan(&b, &[&b.tree]);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     if readable_anyway {
@@ -253,8 +242,6 @@ fn unreadable_folders_are_counted_as_errors_not_failures() {
             .contains("locked"));
     }
 }
-
-// ---------------------------------------------------------------- files paging
 
 fn list(b: &Bed, id: &str, extra: Value) -> Value {
     let mut p = json!({"scanId": id});
@@ -277,7 +264,6 @@ fn names(v: &Value) -> Vec<String> {
 fn files_paging_and_sorting() {
     let b = bed();
     populate(&b.tree);
-    // distinct mtimes: newest = z.zip, then v.mkv, ...
     let order = [
         "z.zip", "v.mkv", "m.mp3", "a.jpg", "d.pdf", "mail.eml", "noext", "b.PNG", "e.txt", "x.rs",
     ];
@@ -336,7 +322,6 @@ fn files_paging_and_sorting() {
         json!({"folder": b.tree.join("sub/deep"), "category": "documents"}),
     );
     assert_eq!(names(&in_deep), vec!["e.txt"]);
-    // "sub" must not match a sibling folder that merely starts with the same letters
     write(&b.tree.join("subway/s.txt"), 1);
     let id2 = scan(&b, &[&b.tree])["scanId"].as_str().unwrap().to_string();
     let only_sub = list(&b, &id2, json!({"folder": b.tree.join("sub")}));
@@ -372,8 +357,6 @@ fn only_the_last_three_scans_are_kept() {
     }
 }
 
-// ---------------------------------------------------------------- tree
-
 #[test]
 fn tree_aggregates_folders() {
     let b = bed();
@@ -383,7 +366,6 @@ fn tree_aggregates_folders() {
     let total = 300 + 1000 + 30 + 5000 + 40 + 5 + 10;
     assert_eq!(root["bytes"], total);
     assert_eq!(root["files"], 10);
-    // files directly in the root: m.mp3 d.pdf v.mkv z.zip mail.eml noext a.jpg
     assert_eq!(root["ownFiles"], 7);
     assert_eq!(root["ownBytes"], 1000 + 10 + 5000 + 40 + 5 + 7 + 100);
     assert_eq!(root["canGoUp"], false);
@@ -472,8 +454,6 @@ fn multi_root_scans_have_a_virtual_top_level() {
     assert_eq!(one["bytes"], 90);
 }
 
-// ---------------------------------------------------------------- delete
-
 fn set_secure(b: &Bed, enabled: bool) {
     settings::update(&b.ctx, |s| {
         s.secure_delete.enabled = enabled;
@@ -506,7 +486,6 @@ fn delete_removes_files_and_updates_the_scan() {
     assert_eq!(totals(&r, "pictures"), (1, 100));
     assert_eq!(totals(&r, "video"), (0, 0));
     assert_eq!(r["totalFiles"], 8);
-    // listing and tree reflect it without a rescan
     let l = list(&b, &id, json!({}));
     assert_eq!(l["total"], 8);
     assert!(!names(&l).contains(&"v.mkv".to_string()));
@@ -615,8 +594,6 @@ fn a_parent_swapped_for_a_symlink_cannot_escape_the_root() {
     let outside = b.tree.parent().unwrap().join("outside");
     write(&outside.join("f.txt"), 10);
     let id = scan(&b, &[&b.tree])["scanId"].as_str().unwrap().to_string();
-    // after the scan, `dir` becomes a link to a folder outside the scanned root that
-    // contains a file of identical size and mtime
     let mt = fs::metadata(b.tree.join("dir/f.txt"))
         .unwrap()
         .modified()
@@ -636,8 +613,6 @@ fn a_parent_swapped_for_a_symlink_cannot_escape_the_root() {
 #[test]
 fn delete_refuses_protected_locations() {
     let b = bed();
-    // A scan of the whole home directory: the Documents folder itself and .ssh are
-    // protected, ordinary files below are fine.
     let docs = b.ctx.env.home.join("Documents");
     write(&docs.join("keep.txt"), 3);
     write(&b.ctx.env.home.join(".ssh/id_ed25519"), 3);
@@ -696,7 +671,6 @@ fn delete_uses_secure_deletion_when_enabled() {
     );
     assert_eq!(r["results"][0]["ok"], true);
     assert_eq!(r["freedBytes"], 2048);
-    // Nothing (not even a renamed remnant) is left in the folder.
     assert_eq!(fs::read_dir(&b.tree).unwrap().count(), 0);
 }
 
@@ -711,7 +685,6 @@ fn delete_reports_files_already_gone_without_claiming_space() {
         "disk_analyzer.delete",
         json!({"scanId": id, "paths": [b.tree.join("a.txt")]}),
     );
-    // the precheck sees it missing: reported as not deletable, and stays in the list
     assert_eq!(r["results"][0]["ok"], false);
     assert_eq!(r["freedBytes"], 0);
 }
@@ -729,8 +702,6 @@ fn delete_with_no_paths_is_invalid() {
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidParams);
 }
-
-// ---------------------------------------------------------------- open_folder
 
 fn open_bed(os: crate::ctx::Os, program: &str) -> (Bed, MockRunner) {
     let mut b = bed();
@@ -771,7 +742,6 @@ fn open_folder_macos_and_windows_commands() {
     let (b, m) = open_bed(Os::Windows, "explorer");
     write(&b.tree.join("f.txt"), 1);
     let f = b.tree.join("f.txt").to_string_lossy().into_owned();
-    // explorer.exe exits with 1 even on success
     m.on(
         "explorer",
         &[&format!("/select,{f}")],
@@ -828,11 +798,6 @@ fn list_drives_returns_real_volumes() {
     }
 }
 
-// ---------------------------------------------------------------- real filesystem boundary
-
-/// A tmpfs mounted inside the scanned tree is a different filesystem: neither the
-/// analyzer nor the duplicate finder may descend into it. Run with
-/// `cargo test -p sweep-core -- --ignored tmpfs` as root (scripts/check.sh does).
 #[test]
 #[ignore = "needs root and the ability to mount a tmpfs"]
 fn tmpfs_mount_inside_the_tree_is_not_entered() {
@@ -849,10 +814,8 @@ fn tmpfs_mount_inside_the_tree_is_not_entered() {
     let v = scan(&b, &[&b.tree]);
     assert_eq!(v["totalFiles"], 1, "{v}");
     assert_eq!(v["totalBytes"], 10);
-    // scanning the mount itself works: it is the root of that walk
     let v = scan(&b, &[&mnt]);
     assert_eq!(v["totalFiles"], 2);
-    // duplicates
     let r = ok(
         &b,
         "duplicates.scan",

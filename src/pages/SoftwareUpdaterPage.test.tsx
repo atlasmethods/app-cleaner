@@ -1,3 +1,4 @@
+// Tests for SoftwareUpdaterPage.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -55,7 +56,6 @@ describe('SoftwareUpdaterPage', () => {
     expect(within(screen.getByTestId('update-snap:vlc')).getByTestId('update-source')).toHaveTextContent('Snap');
     expect(within(screen.getByTestId('update-apt:old')).getByTestId('update-ignored')).toBeInTheDocument();
     expect(screen.getByTestId('update-select-apt:old')).toBeDisabled();
-    // initial list is loaded without a refresh
     expect(api.current.paramsOf('software_updater.list')).toEqual([{}]);
   });
 
@@ -86,7 +86,7 @@ describe('SoftwareUpdaterPage', () => {
       failed: 1,
     };
     api.current.handlers['software_updater.update'] = () => {
-      entries = [VLC]; // firefox is gone from the list, vlc still pending
+      entries = [VLC];
       return report;
     };
     renderPage();
@@ -101,14 +101,11 @@ describe('SoftwareUpdaterPage', () => {
     expect(api.current.paramsOf('software_updater.update')).toHaveLength(0);
     await user.click(screen.getByTestId('confirm-sheet-confirm'));
     await waitFor(() => expect(api.current.paramsOf('software_updater.update')).toEqual([{ ids: ['apt:firefox', 'snap:vlc'] }]));
-    // per-item results
     const rep = await screen.findByTestId('updater-report');
     expect(rep).toHaveTextContent('1 succeeded, 1 failed');
     expect(within(rep).getByTestId('report-snap:vlc')).toHaveTextContent('snap refresh failed (exit code 1)');
-    // the failed item stays in the list with its status
     await waitFor(() => expect(screen.queryByTestId('update-apt:firefox')).toBeNull());
     expect(screen.getByTestId('update-result-snap:vlc')).toHaveTextContent('Failed: snap refresh failed');
-    // list reloaded after the update
     expect(api.current.paramsOf('software_updater.list').length).toBeGreaterThanOrEqual(2);
   });
 
@@ -146,7 +143,6 @@ describe('SoftwareUpdaterPage', () => {
     await waitFor(() => expect(api.current.paramsOf('software_updater.set_ignored')).toEqual([{ id: 'apt:vim', ignored: true }]));
     await waitFor(() => expect(screen.getByTestId('update-select-apt:vim')).toBeDisabled());
     expect(screen.getByTestId('btn-update-selected')).toHaveTextContent('Update selected (0)');
-    // and back
     await user.click(screen.getByTestId('update-menu-apt:vim'));
     expect(screen.getByTestId('update-toggle-ignore')).toHaveTextContent('Stop ignoring this update');
     await user.click(screen.getByTestId('update-toggle-ignore'));

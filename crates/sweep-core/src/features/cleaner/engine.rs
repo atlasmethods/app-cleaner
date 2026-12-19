@@ -1,6 +1,4 @@
-//! Executes rule targets in one of two modes that share the same scanning code:
-//! [`Mode::Analyze`] (pure read) and [`Mode::Clean`] (delete). Sharing the code is what
-//! guarantees that a clean removes exactly what the preceding analysis reported.
+// Executes rule targets in one of two modes that share the same scanning code
 
 use globset::{Glob, GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use std::collections::HashSet;
@@ -27,7 +25,6 @@ use crate::safety::{io_message, SafeDeleter, Safety};
 
 const CASE_INSENSITIVE: bool = cfg!(any(windows, target_os = "macos"));
 
-/// PowerShell scripts for the Windows Recycle Bin (run through the command runner).
 pub const RECYCLE_SIZE_SCRIPT: &str =
     "$s=(New-Object -ComObject Shell.Application).NameSpace(10); $c=0; $b=0; \
 foreach($i in $s.Items()){ $c++; $b+=[int64]$i.Size }; \"$c $b\"";
@@ -39,23 +36,17 @@ pub enum Mode {
     Clean,
 }
 
-/// Everything a run needs, computed once.
 pub struct Engine<'a> {
     pub ctx: &'a Ctx,
     pub settings: &'a Settings,
     pub safety: Arc<Safety>,
-    /// Normalized cookie keep-list.
     pub keep: Vec<String>,
     pub now: SystemTime,
     pub mode: Mode,
-    /// Overwrite files before deleting (Clean mode only).
     pub secure_passes: Option<u32>,
-    /// Files open by running programs, read at most once per run and only by rules that
-    /// use the temp age (see [`Engine::open_files`]).
     pub open: OnceLock<OpenFiles>,
 }
 
-/// Accumulated result of running all targets of one rule.
 #[derive(Debug, Default)]
 pub struct Outcome {
     pub files: u64,
@@ -65,17 +56,10 @@ pub struct Outcome {
     pub errors: Vec<PathErr>,
     pub error_count: u64,
     pub actions: Vec<String>,
-    /// Databases that were locked.
     pub in_use: u64,
-    /// Targets that could not run on this platform.
     pub unsupported: u64,
-    /// Targets that did real work or found something to do (used for `skipped` decisions).
     pub touched: u64,
-    /// Temp-folder items (whole top-level folders, or single files) left alone because a
-    /// program still uses them. Informational, not an error.
     pub in_use_skipped: u64,
-    /// Paths already accepted by an earlier target of the same rule (overlap guard, so
-    /// nothing is counted or deleted twice).
     seen: std::collections::HashSet<PathBuf>,
 }
 
@@ -102,10 +86,6 @@ impl Outcome {
 }
 
 impl Engine<'_> {
-    /// Run every target of `rule` that applies to the current OS.
-    ///
-    /// Results accumulate in `out` even when the run is cancelled part-way (`Err`), so the
-    /// caller can still report what was already removed.
     pub fn run_rule(&self, rule: &Rule, job: &Job, out: &mut Outcome) -> Result<()> {
         for t in rule.targets_for(self.ctx.env.os) {
             job.check_cancelled()?;
@@ -130,9 +110,6 @@ impl Engine<'_> {
         })
     }
 
-    // ------------------------------------------------------------ files
-
-    /// Existing real directories a `files` target refers to.
     fn bases(&self, t: &FilesTarget, out: &mut Outcome) -> Vec<PathBuf> {
         let mut bases = Vec::new();
         let candidates: Vec<(PathBuf, std::fs::Metadata)> = match &t.literal_base {
@@ -148,7 +125,6 @@ impl Engine<'_> {
         for (p, meta) in candidates {
             let ft = meta.file_type();
             if ft.is_symlink() {
-                // Never follow a symlinked base: it could point anywhere.
                 out.error(self.mode, &p, "skipped: folder is a symbolic link");
             } else if ft.is_dir() {
                 if self.safety.excludes.is_excluded(&p) {
@@ -169,8 +145,6 @@ impl Engine<'_> {
                 .min_age_from_settings
                 .then_some(self.settings.temp_min_age_hours))
             .map(|h| Duration::from_secs(u64::from(h) * 3600));
-        // Rules that use the settings temp age get the in-use protections on top of the age
-        // filter: newest-of-all-timestamps file age, whole-tree activity guard, open files.
         let guarded = t.min_age_from_settings && min_age.is_some();
         let fu: &dyn FileUse = self.ctx.file_use.as_ref();
         let open: Option<&OpenFiles> = guarded.then(|| self.open_files());
@@ -234,7 +208,7 @@ impl Engine<'_> {
                     continue;
                 }
                 if !(ft.is_file() || ft.is_symlink()) {
-                    continue; // sockets, pipes, devices: never touched
+                    continue;
                 }
                 if !matcher.is_match(entry.file_name()) {
                     continue;
@@ -281,7 +255,6 @@ impl Engine<'_> {
                             Err(e) => out.error(self.mode, p, e.message()),
                         }
                     }
-                    // Deepest first; `remove_dir` only succeeds on empty directories.
                     for d in dirs.iter().rev() {
                         let _ = deleter.remove_empty_dir(d);
                     }
@@ -299,17 +272,11 @@ impl Engine<'_> {
         Ok(())
     }
 
-    /// Files open by running programs (Linux `/proc`; empty elsewhere). Built once per run.
     fn open_files(&self) -> &OpenFiles {
         self.open
             .get_or_init(|| self.ctx.file_use.open_files(&self.ctx.env))
     }
 
-    /// Top-level folders of `base` that must be left alone this run because something inside
-    /// them (or the folder itself) is in use: any timestamp (modified, accessed unless a
-    /// folder, changed) newer than the age threshold, or an open file / working directory.
-    /// A program's live working folder is old by mtime yet actively used, so the whole
-    /// tree is kept or cleaned together. Symbolic links are not followed.
     fn busy_trees(
         &self,
         base: &Path,
@@ -347,8 +314,6 @@ impl Engine<'_> {
         Ok(busy)
     }
 
-    /// Is anything in the subtree at `root` (including `root`) active or open? Stops at the
-    /// first hit. Unreadable entries are ignored: they cannot be deleted by us either.
     fn tree_in_use(
         &self,
         root: &Path,
@@ -374,8 +339,6 @@ impl Engine<'_> {
         Ok(false)
     }
 
-    // ------------------------------------------------------------ single files
-
     fn file(&self, t: &FileTarget, out: &mut Outcome) {
         for f in template::resolve(&self.ctx.env, &t.path) {
             let ft = f.meta.file_type();
@@ -385,8 +348,6 @@ impl Engine<'_> {
             let Some(parent) = f.path.parent() else {
                 continue;
             };
-            // The parent of a single file may legitimately be a protected folder
-            // (e.g. C:\Windows); the file itself is still checked.
             let deleter = match SafeDeleter::for_selection(self.safety.clone(), parent) {
                 Ok(d) => match (self.mode, self.secure_passes) {
                     (Mode::Clean, Some(p)) => d.with_secure(p),
@@ -422,9 +383,6 @@ impl Engine<'_> {
         }
     }
 
-    // ------------------------------------------------------------ databases
-
-    /// Database files a template resolves to (real files only, not excluded).
     fn databases(&self, tpl: &str, out: &mut Outcome) -> Vec<PathBuf> {
         let mut dbs = Vec::new();
         for f in template::resolve(&self.ctx.env, tpl) {
@@ -478,8 +436,6 @@ impl Engine<'_> {
         }
     }
 
-    // ------------------------------------------------------------ commands
-
     fn command(&self, t: &CommandTarget, out: &mut Outcome) {
         if self.ctx.runner.which(&t.program).is_none() {
             return;
@@ -512,8 +468,6 @@ impl Engine<'_> {
         }
     }
 
-    // ------------------------------------------------------------ trash
-
     fn trash(&self, job: &Job, out: &mut Outcome) -> Result<()> {
         let mk = |base: &str| FilesTarget {
             os: Vec::new(),
@@ -530,7 +484,6 @@ impl Engine<'_> {
         };
         match self.ctx.env.os {
             Os::Linux => {
-                // XDG trash: files/, info/ and expunged/ in the user's data dir.
                 for sub in ["files", "info", "expunged"] {
                     self.files(&mk(&format!("{{data}}/Trash/{sub}")), job, out)?;
                 }
@@ -607,8 +560,6 @@ impl Engine<'_> {
         }
     }
 
-    // ------------------------------------------------------------ registry
-
     #[cfg(windows)]
     fn registry(&self, t: &RegistryTarget, out: &mut Outcome) {
         use crate::features::cleaner::registry_win as reg;
@@ -638,8 +589,6 @@ impl Engine<'_> {
     }
 }
 
-// ---------------------------------------------------------------- helpers
-
 fn compile_pattern(p: &str) -> GlobMatcher {
     GlobBuilder::new(p)
         .case_insensitive(CASE_INSENSITIVE)
@@ -648,8 +597,6 @@ fn compile_pattern(p: &str) -> GlobMatcher {
         .compile_matcher()
 }
 
-/// Names never touched. An invalid entry would silently stop protecting something, so
-/// it degrades to "match everything" (nothing gets cleaned) rather than to "match nothing".
 fn compile_skip(names: &[String]) -> GlobSet {
     let mut b = GlobSetBuilder::new();
     for n in names {
@@ -670,13 +617,10 @@ fn compile_skip(names: &[String]) -> GlobSet {
     b.build().unwrap_or_else(|_| GlobSet::empty())
 }
 
-/// Age and ownership filters of a `files` target.
 struct Filter<'a> {
     min_age: Option<Duration>,
     owned_by_user: bool,
     now: SystemTime,
-    /// Temp-age rules: the activity source and the open files (see `fileuse`). Without it
-    /// the age is judged by the modification time alone.
     guard: Option<(&'a dyn FileUse, &'a OpenFiles)>,
 }
 
@@ -690,7 +634,6 @@ impl Filter<'_> {
                 Some((fu, _)) => fu.last_activity(meta, is_dir),
                 None => meta.modified().ok(),
             };
-            // Younger, unreadable or future-dated: keep it.
             if !is_idle(activity, age, self.now) {
                 return false;
             }
@@ -702,7 +645,6 @@ impl Filter<'_> {
 #[cfg(unix)]
 fn owned_by_current_user(meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
-    // SAFETY: geteuid has no preconditions and cannot fail.
     meta.uid() == unsafe { libc::geteuid() }
 }
 

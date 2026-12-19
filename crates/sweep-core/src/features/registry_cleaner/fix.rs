@@ -1,7 +1,4 @@
-//! Applying fixes: back everything up first, abort on any backup failure, then change.
-//!
-//! The caller only names issue ids; the actions come from a scan run right now, so anything
-//! that is not in the fresh scan is refused.
+// Applying fixes: back everything up first, abort on any backup failure, then change.
 
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -63,7 +60,6 @@ pub struct FixOutcome {
 
 pub const NOT_IN_SCAN: &str = "This item was not found by a fresh scan (it may already be fixed).";
 
-/// Fix `ids`, which must all come from `current` (a scan made moments ago).
 pub fn apply(ctx: &Ctx, current: Vec<Found>, ids: &[String], job: &Job) -> Result<FixOutcome> {
     let mut by_id: HashMap<String, Found> = current
         .into_iter()
@@ -106,12 +102,9 @@ pub fn apply(ctx: &Ctx, current: Vec<Found>, ids: &[String], job: &Job) -> Resul
     })
 }
 
-/// Best-effort removal of a backup folder that never got a manifest.
 fn abandon(ctx: &Ctx, id: &str) {
     let _ = backup::delete_backup_entry(ctx, id);
 }
-
-// ---------------------------------------------------------------- Windows
 
 fn key_of_action(a: &Action) -> Option<(Root, &str)> {
     match a {
@@ -122,7 +115,6 @@ fn key_of_action(a: &Action) -> Option<(Root, &str)> {
     }
 }
 
-/// The keys to export: each affected key once, without keys already inside another exported one.
 pub fn keys_to_export(selected: &[Found]) -> Vec<(Root, String)> {
     let mut keys: Vec<(Root, String)> = Vec::new();
     for f in selected {
@@ -197,7 +189,6 @@ fn fix_windows(ctx: &Ctx, selected: &[Found], job: &Job) -> Result<(String, Vec<
         return Err(e);
     }
 
-    // Everything is saved. Per-user keys are changed directly, machine keys in one elevated batch.
     let mut results: HashMap<String, IssueResult> = HashMap::new();
     let mut admin: Vec<(&Found, RegCmd)> = Vec::new();
     let total = selected.len() as u64;
@@ -280,9 +271,6 @@ fn fix_windows(ctx: &Ctx, selected: &[Found], job: &Job) -> Result<(String, Vec<
     Ok((id, ordered))
 }
 
-// ---------------------------------------------------------------- Linux / macOS
-
-/// Files the backup must contain for `f`.
 fn files_of(f: &Found) -> Vec<PathBuf> {
     match &f.action {
         Action::RemoveFile { path, also, .. } => {
@@ -353,7 +341,6 @@ fn fix_unix(ctx: &Ctx, selected: &[Found], job: &Job) -> Result<(String, Vec<Iss
     };
     let safety = std::sync::Arc::new(crate::safety::Safety::new(&ctx.env, excludes));
 
-    // 1. user files and links
     let mut system_files: Vec<&Found> = Vec::new();
     let mut mime: HashMap<PathBuf, Vec<&Found>> = HashMap::new();
     let mut packages: Vec<&Found> = Vec::new();
@@ -375,12 +362,10 @@ fn fix_unix(ctx: &Ctx, selected: &[Found], job: &Job) -> Result<(String, Vec<Iss
         }
     }
 
-    // 2. mimeapps.list edits (one write per file)
     for (file, items) in &mime {
         edit_mimeapps(file, items, &mut results);
     }
 
-    // 3. system files: one elevated `rm`
     if !system_files.is_empty() {
         if job.is_cancelled() {
             for f in &system_files {
@@ -394,7 +379,6 @@ fn fix_unix(ctx: &Ctx, selected: &[Found], job: &Job) -> Result<(String, Vec<Iss
         }
     }
 
-    // 4. packages
     if !packages.is_empty() {
         if job.is_cancelled() {
             for f in &packages {
@@ -439,11 +423,9 @@ fn remove_user_file(
     let deleter = SafeDeleter::with_safety(safety.clone(), parent).map_err(|e| e.message)?;
     match deleter.remove_file(path) {
         Ok(_) => {}
-        // already gone: the goal is reached
         Err(e) if e.is_not_found() => {}
         Err(e) => return Err(e.message()),
     }
-    // The links that enabled a removed service are cleaned up on a best-effort basis.
     for l in also {
         if let Some(p) = l.parent() {
             if let Ok(d) = SafeDeleter::with_safety(safety.clone(), p) {
@@ -605,7 +587,6 @@ fn remove_packages(ctx: &Ctx, items: &[&Found], results: &mut HashMap<String, Is
                 }
             }
         };
-        // Removing must not drag anything else along: apt can simulate it.
         if mgr == PkgManager::Apt {
             let mut sim: Vec<&str> = vec!["-s", "remove", "--"];
             sim.extend(&names);

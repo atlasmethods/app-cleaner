@@ -1,9 +1,4 @@
-//! A short record of applications that ClearSweep itself uninstalled.
-//!
-//! `uninstall.remove_leftovers` deletes data folders named after an application, so it is
-//! only allowed for applications that were removed through `uninstall.run` (recently, and by
-//! this installation of ClearSweep). That keeps a hostile or buggy client from pointing the
-//! leftover cleaner at the data of an application that is still in use.
+// A short record of applications that ClearSweep itself uninstalled.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -16,7 +11,6 @@ use crate::fsutil::{atomic_write, now_unix};
 static LOCK: Mutex<()> = Mutex::new(());
 
 const MAX_ENTRIES: usize = 100;
-/// Entries older than this are forgotten.
 const MAX_AGE_SECS: u64 = 90 * 24 * 3600;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,7 +36,6 @@ fn load(ctx: &Ctx, now: u64) -> Vec<Entry> {
     v
 }
 
-/// Remember that `id` / `name` was just uninstalled.
 pub fn record(ctx: &Ctx, id: &str, name: &str, bundle_id: Option<&str>) {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let now = now_unix();
@@ -58,13 +51,11 @@ pub fn record(ctx: &Ctx, id: &str, name: &str, bundle_id: Option<&str>) {
         let drop = v.len() - MAX_ENTRIES;
         v.drain(..drop);
     }
-    // Best effort: losing the record only means leftovers are not offered for removal.
     if let Ok(bytes) = serde_json::to_vec_pretty(&v) {
         let _ = atomic_write(&path(ctx), &bytes);
     }
 }
 
-/// The record for exactly this `id` and `name`, if ClearSweep uninstalled it.
 pub fn find(ctx: &Ctx, id: &str, name: &str) -> Option<Entry> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     load(ctx, now_unix())

@@ -1,19 +1,7 @@
-//! The Windows registry and file system as seen by the registry scanners.
-//!
-//! Everything the scanners need from Windows sits behind [`WinProbe`] (files, environment,
-//! drives) and [`RegistryAccess`] (keys and values), so every category is unit-tested on any
-//! host with a fake (`fake.rs`). The real implementation ([`RealRegistry`], `winreg`) is
-//! compiled on Windows only.
-//!
-//! Design rule: a probe never guesses. Anything that is not clearly "does not exist" is
-//! reported as [`Stat::Unknown`] (access denied, locked volume, ...), and the scanners never
-//! report an item whose state is unknown.
+// The Windows registry and file system as seen by the registry scanners.
 
 use serde::{Deserialize, Serialize};
 
-/// The two hives ClearSweep touches. `HKEY_CLASSES_ROOT` is the merged view of
-/// `HKLM\SOFTWARE\Classes` and `HKCU\SOFTWARE\Classes`; both halves are scanned separately so
-/// every issue names the hive that really holds it (and knows whether it needs elevation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Root {
     Hklm,
@@ -27,7 +15,6 @@ impl Root {
             Root::Hkcu => "HKCU",
         }
     }
-    /// The name used inside `.reg` files.
     pub fn long(self) -> &'static str {
         match self {
             Root::Hklm => "HKEY_LOCAL_MACHINE",
@@ -39,12 +26,10 @@ impl Root {
     }
 }
 
-/// `HKLM\SOFTWARE\Foo` for `(Hklm, "SOFTWARE\Foo")`.
 pub fn reg_path(root: Root, key: &str) -> String {
     format!("{}\\{}", root.short(), key)
 }
 
-/// Inverse of [`reg_path`].
 pub fn split_reg_path(path: &str) -> Option<(Root, &str)> {
     let (head, rest) = path.split_once('\\')?;
     let root = match head.to_ascii_uppercase().as_str() {
@@ -115,14 +100,11 @@ pub struct RegValue {
     pub data: RegData,
 }
 
-/// Read-only registry access. A key that does not exist (or cannot be opened) yields empty
-/// results: unreadable means "not reported".
 pub trait RegistryAccess: WinProbe {
     fn subkeys(&self, root: Root, key: &str) -> Vec<String>;
     fn values(&self, root: Root, key: &str) -> Vec<RegValue>;
     fn key_exists(&self, root: Root, key: &str) -> bool;
 
-    /// The string value `name` ("" = default) of `key`.
     fn string(&self, root: Root, key: &str, name: &str) -> Option<String> {
         self.values(root, key)
             .into_iter()
@@ -130,8 +112,6 @@ pub trait RegistryAccess: WinProbe {
             .and_then(|v| v.data.as_str().map(str::to_string))
     }
 }
-
-// ---------------------------------------------------------------- real Windows
 
 #[cfg(windows)]
 pub struct RealRegistry;
@@ -151,8 +131,6 @@ mod real {
             Root::Hklm => HKEY_LOCAL_MACHINE,
             Root::Hkcu => HKEY_CURRENT_USER,
         };
-        // Always the 64-bit view: the 32-bit views are addressed through explicit
-        // `WOW6432Node` paths so that the path in an issue is the path `reg.exe` will delete.
         RegKey::predef(predef)
             .open_subkey_with_flags(key, KEY_READ | KEY_WOW64_64KEY)
             .ok()
@@ -163,8 +141,6 @@ mod real {
             match std::fs::metadata(path) {
                 Ok(m) if m.is_dir() => Stat::Dir,
                 Ok(_) => Stat::File,
-                // Only a clean "not found" counts as missing; access denied, sharing
-                // violations, locked volumes and the like are "unknown".
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Stat::Missing,
                 Err(_) => Stat::Unknown,
             }
@@ -179,7 +155,6 @@ mod real {
                 .encode_utf16()
                 .chain(std::iter::once(0))
                 .collect();
-            // SAFETY: `root` is a valid NUL-terminated UTF-16 string that outlives the call.
             unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
         }
     }

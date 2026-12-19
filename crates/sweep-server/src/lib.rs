@@ -1,8 +1,4 @@
-//! ClearSweep browser-mode server.
-//!
-//! Serves the embedded frontend and exposes the core API over a small local HTTP
-//! protocol. Everything under `/api` requires the per-launch token; every route is
-//! protected against DNS rebinding by validating the `Host` header.
+// ClearSweep browser-mode server.
 
 mod security;
 mod static_files;
@@ -32,18 +28,12 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 pub use security::generate_token;
 
-/// Options for [`serve`].
 pub struct ServeOptions {
-    /// 0 picks a random free port.
     pub port: u16,
-    /// Per-launch secret required in the `X-Sweep-Token` header.
     pub token: String,
-    /// Shut down when heartbeats were received and then stop for `idle_timeout`.
     pub exit_on_idle: bool,
-    /// Serve the frontend from this directory instead of the embedded copy.
     pub dist_override: Option<PathBuf>,
     pub idle_timeout: Duration,
-    /// Context to run API calls in; defaults to [`Ctx::system`].
     pub ctx: Option<Arc<Ctx>>,
 }
 
@@ -77,7 +67,6 @@ impl AppState {
     }
 }
 
-/// Handle to a running server.
 pub struct ServerHandle {
     pub port: u16,
     pub token: String,
@@ -87,23 +76,19 @@ pub struct ServerHandle {
 }
 
 impl ServerHandle {
-    /// `http://127.0.0.1:<port>`
     pub fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
     }
-    /// Ask the server to stop (in-flight calls are cancelled).
     pub fn shutdown(&self) {
         self.state.cancel_all();
         self.shutdown.notify_waiters();
         self.shutdown.notify_one();
     }
-    /// Wait until the server has stopped.
     pub async fn wait(self) {
         let _ = self.join.await;
     }
 }
 
-/// Start the server. Returns the full launch URL (including `?t=<token>`) and a handle.
 pub async fn serve(opts: ServeOptions) -> std::io::Result<(String, ServerHandle)> {
     let listener =
         tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], opts.port))).await?;
@@ -204,7 +189,6 @@ fn line(v: Value) -> Result<Bytes, Infallible> {
     Ok(Bytes::from(s))
 }
 
-/// Response body stream that cancels the job when dropped (client disconnect).
 struct JobStream {
     rx: UnboundedReceiverStream<Result<Bytes, Infallible>>,
     token: CancelToken,
@@ -219,7 +203,6 @@ impl Stream for JobStream {
 
 impl Drop for JobStream {
     fn drop(&mut self) {
-        // No-op when the job already finished.
         self.token.cancel();
     }
 }

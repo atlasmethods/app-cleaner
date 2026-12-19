@@ -1,4 +1,4 @@
-//! Wire types of the health API (camelCase JSON).
+// Wire types of the health API (camelCase JSON).
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -11,7 +11,6 @@ pub enum Status {
     Good,
     Warning,
     Problem,
-    /// The category could not be computed (the reason is in `summary`).
     Unavailable,
 }
 
@@ -42,7 +41,6 @@ impl CategoryId {
     }
 }
 
-/// Metric keys of [`CategoryReport::metrics`] (the numbers the score is computed from).
 pub mod metric {
     pub const BYTES: &str = "bytes";
     pub const FILES: &str = "files";
@@ -84,7 +82,6 @@ pub struct UpdateFinding {
     pub security: bool,
 }
 
-/// One thing a category found. `kind` is the discriminator on the wire.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -92,17 +89,14 @@ pub struct UpdateFinding {
     rename_all_fields = "camelCase"
 )]
 pub enum Finding {
-    /// Cookies of sites that are not on the keep list.
     Trackers {
         count: u64,
         browsers: Vec<String>,
     },
-    /// Browsing / download history rows.
     History {
         count: u64,
         browsers: Vec<String>,
     },
-    /// Junk of one application or system area.
     Junk {
         group: String,
         bytes: u64,
@@ -130,9 +124,7 @@ pub struct CategoryReport {
     pub status: Status,
     pub summary: String,
     pub findings: Vec<Finding>,
-    /// There is something `health.fix` can do for this category.
     pub fixable: bool,
-    /// The raw numbers behind the summary and the score (see [`metric`]).
     #[serde(default)]
     pub metrics: BTreeMap<String, u64>,
 }
@@ -158,14 +150,10 @@ impl CategoryReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthReport {
-    /// 0..=100, or `null` when no category could be computed.
     pub score: Option<u8>,
-    /// RFC 3339, UTC.
     pub scanned_at: String,
     pub categories: Vec<CategoryReport>,
 }
-
-// ---------------------------------------------------------------- fix
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -180,13 +168,9 @@ pub enum Part {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PartStatus {
-    /// Everything asked for was done.
     Done,
-    /// Some of it was done, some was not (see `items` / `skipped`).
     Partial,
-    /// Nothing was done (see `message`).
     Failed,
-    /// Not started: the fix was cancelled first.
     NotRun,
 }
 
@@ -208,10 +192,7 @@ pub struct PartResult {
     pub removed_bytes: u64,
     pub removed_files: u64,
     pub removed_rows: u64,
-    /// Privacy / space: apps that were running, so their data was not cleaned
-    /// (`skipped == "app_running"` in the cleaner's terms). Retry with `closeApps: "always"`.
     pub blocked_apps: Vec<String>,
-    /// Startup / sleep / updates: one row per requested id.
     pub items: Vec<ItemResult>,
 }
 
@@ -234,8 +215,6 @@ impl PartResult {
 #[serde(rename_all = "camelCase")]
 pub struct FixReport {
     pub parts: Vec<PartResult>,
-    /// The fix was cancelled between (or during) parts; `report` is then `null`.
     pub cancelled: bool,
-    /// A fresh analysis after the fix (also stored as the last result).
     pub report: Option<HealthReport>,
 }

@@ -1,3 +1,4 @@
+// Tests for SysInfoPage.
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +12,6 @@ const sample: SysInfo = {
   uptimeSecs: 3700,
 };
 
-// A plain function (not vi.fn) so a rejecting mock does not leave a tracked promise unhandled.
 const calls: string[] = [];
 let respond: () => Promise<unknown> = () => Promise.resolve(sample);
 vi.mock('../lib/transport', async (orig) => {

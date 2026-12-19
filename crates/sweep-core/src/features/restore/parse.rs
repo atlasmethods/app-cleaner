@@ -1,28 +1,18 @@
-//! Parsers for the output of the restore-point tools. Pure functions, unit-tested with captured
-//! output. They never fail: text they do not understand yields no rows.
+// Parsers for the output of the restore-point tools.
 
 use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
-/// A point as reported by a tool, before it becomes an API point.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawPoint {
-    /// Tool-specific id part (`42`, `2024-01-01_10-00-01`, `root:5`, `2024-01-01-100000`).
     pub key: String,
     pub description: String,
-    /// ISO-8601 date-time (with an offset when the tool reports one).
     pub created_at: Option<String>,
-    /// Larger = newer, comparable within one tool (and one snapper config).
     pub order: i128,
-    /// Extra text for the UI (tags, restore point type).
     pub note: Option<String>,
 }
 
-// ---------------------------------------------------------------- Windows
-
-/// `20240101120000.000000-060` -> `2024-01-01T12:00:00-01:00`. The last part is the UTC offset in
-/// minutes, east positive (WMI `CIM_DATETIME`).
 pub fn wmi_date_to_iso(s: &str) -> Option<String> {
     let s = s.trim();
     if s.len() < 25 || !s.is_char_boundary(14) || !s[..14].bytes().all(|b| b.is_ascii_digit()) {
@@ -52,7 +42,6 @@ pub fn wmi_date_to_iso(s: &str) -> Option<String> {
         .ok()
 }
 
-/// PowerShell 5's `/Date(1700000000000)/` form.
 fn ms_date_to_iso(s: &str) -> Option<String> {
     let inner = s.trim().strip_prefix("/Date(")?.strip_suffix(")/")?;
     let digits: String = inner
@@ -77,7 +66,6 @@ fn restore_point_type(n: i64) -> Option<&'static str> {
     })
 }
 
-/// `Get-ComputerRestorePoint | Select ... | ConvertTo-Json`: `null`/empty, one object, or an array.
 pub fn parse_windows_points(json: &str) -> Vec<RawPoint> {
     let t = json.trim().trim_start_matches('\u{feff}');
     if t.is_empty() {
@@ -123,8 +111,6 @@ pub fn parse_windows_points(json: &str) -> Vec<RawPoint> {
     out
 }
 
-// ---------------------------------------------------------------- Timeshift
-
 fn is_timeshift_name(t: &str) -> bool {
     let b = t.as_bytes();
     b.len() == 19
@@ -135,14 +121,12 @@ fn is_timeshift_name(t: &str) -> bool {
         })
 }
 
-/// `2024-01-01_10-00-01` -> (`2024-01-01T10:00:01`, 20240101100001)
 fn timeshift_time(name: &str) -> (String, i128) {
     let iso = format!("{}T{}", &name[..10], name[11..].replace('-', ":"));
     let num: String = name.chars().filter(char::is_ascii_digit).collect();
     (iso, num.parse().unwrap_or(0))
 }
 
-/// `timeshift --list`: a table under a `Num Name Tags Description` header.
 pub fn parse_timeshift_list(out: &str) -> Vec<RawPoint> {
     let mut v = Vec::new();
     for line in out.lines() {
@@ -150,7 +134,6 @@ pub fn parse_timeshift_list(out: &str) -> Vec<RawPoint> {
         let Some(i) = tokens.iter().position(|t| is_timeshift_name(t)) else {
             continue;
         };
-        // "0    >  2024-01-01_10-00-01  O  Before update": the row starts with a number
         if i == 0 || !tokens[0].bytes().all(|b| b.is_ascii_digit()) {
             continue;
         }
@@ -188,8 +171,6 @@ pub fn parse_timeshift_list(out: &str) -> Vec<RawPoint> {
     v
 }
 
-// ---------------------------------------------------------------- snapper
-
 fn is_separator(line: &str) -> bool {
     let t = line.trim();
     !t.is_empty() && t.chars().all(|c| matches!(c, '-' | '+' | '=' | '|' | ' '))
@@ -199,7 +180,6 @@ fn cells(line: &str) -> Vec<&str> {
     line.split('|').map(str::trim).collect()
 }
 
-/// `snapper list-configs`: `Config | Subvolume` rows.
 pub fn parse_snapper_configs(out: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut in_table = false;
@@ -225,9 +205,7 @@ pub fn parse_snapper_configs(out: &str) -> Vec<String> {
     names
 }
 
-/// `snapper --iso list`: skips the separator rows and snapshot 0 ("current").
 pub fn parse_snapper_list(config: &str, out: &str) -> Vec<RawPoint> {
-    // column indexes of (date, description, type), known once the header row was seen
     type Cols = (Option<usize>, Option<usize>, Option<usize>);
     let mut idx: Option<Cols> = None;
     let mut v = Vec::new();
@@ -244,7 +222,6 @@ pub fn parse_snapper_list(config: &str, out: &str) -> Vec<RawPoint> {
             continue;
         }
         let (date_i, desc_i, type_i) = idx.unwrap();
-        // "1*" (default snapshot), "3-" (active), "4+" : strip the marker
         let num_text = c[0].trim_end_matches(['*', '-', '+']).trim();
         let Ok(num) = num_text.parse::<u32>() else {
             continue;
@@ -270,8 +247,6 @@ pub fn parse_snapper_list(config: &str, out: &str) -> Vec<RawPoint> {
     v
 }
 
-/// `2024-01-01 10:00:00` (from `--iso`) -> `2024-01-01T10:00:00`; other formats are locale
-/// dependent and are not guessed.
 fn iso_from_snapper_date(s: &str) -> Option<String> {
     let s = s.trim();
     let (d, t) = s.split_once(' ')?;
@@ -293,9 +268,6 @@ fn iso_from_snapper_date(s: &str) -> Option<String> {
     ok.then(|| format!("{d}T{}", &t.trim()[..8]))
 }
 
-// ---------------------------------------------------------------- tmutil
-
-/// `tmutil listlocalsnapshots /`: `com.apple.TimeMachine.2024-01-01-100000[.local]` per line.
 pub fn parse_tmutil(out: &str) -> Vec<RawPoint> {
     let mut v = Vec::new();
     for line in out.lines() {
@@ -386,7 +358,6 @@ mod tests {
 
     #[test]
     fn windows_json_single_object_and_odd_inputs() {
-        // ConvertTo-Json unwraps a one-element result
         let p = parse_windows_points(
             r#"{"SequenceNumber": 7, "Description": "Only one", "CreationTime": "20240301000000.000000-000", "RestorePointType": 13}"#,
         );
@@ -398,7 +369,6 @@ mod tests {
         assert!(parse_windows_points("[]").is_empty());
         assert!(parse_windows_points("not json").is_empty());
         assert!(parse_windows_points("\u{feff}[]").is_empty());
-        // missing pieces are tolerated, an entry without a sequence number is dropped
         let p = parse_windows_points(
             r#"[{"SequenceNumber":"9"},{"Description":"no seq"},{"SequenceNumber":10,"CreationTime":"/Date(1700000000000)/"}]"#,
         );
@@ -434,7 +404,7 @@ mod tests {
     #[test]
     fn snapper_table() {
         let p = parse_snapper_list("root", SNAPPER);
-        assert_eq!(p.len(), 3, "{p:?}"); // snapshot 0 is skipped
+        assert_eq!(p.len(), 3, "{p:?}");
         assert_eq!(p[0].key, "root:1");
         assert_eq!(p[0].description, "first root");
         assert_eq!(p[0].created_at.as_deref(), Some("2024-01-01T10:00:00"));
@@ -444,7 +414,6 @@ mod tests {
         assert_eq!(p[2].note.as_deref(), Some("post"));
         assert!(parse_snapper_list("root", "").is_empty());
         assert!(parse_snapper_list("root", "No permissions.\n").is_empty());
-        // only separator rows and a header
         assert!(parse_snapper_list("root", "# | Type\n--+---\n").is_empty());
     }
 

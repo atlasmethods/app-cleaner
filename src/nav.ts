@@ -1,3 +1,4 @@
+// Navigation: bottom tabs, tools list and route paths.
 import {
   Cookie,
   Database,
@@ -38,7 +39,6 @@ export const TABS: TabDef[] = [
 ];
 
 export interface ToolDef {
-  /** Used for `tile-<id>` and `page-<id>` test ids and the route `/tools/<id>`. */
   id: string;
   label: string;
   path: string;
@@ -68,7 +68,6 @@ export const TOOLS: ToolDef[] = [
   tool('cookies', 'Cookies', Cookie),
 ];
 
-/** Title + optional parent (drill-in pages get a back button) for a pathname. */
 export const CLEAN_HISTORY_PATH = '/clean/history';
 export const SCHEDULES_PATH = '/settings/schedules';
 

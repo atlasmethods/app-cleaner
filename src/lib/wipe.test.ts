@@ -1,3 +1,4 @@
+// Tests for wipe.ts.
 import { describe, expect, it } from 'vitest';
 import type { WiperDevice } from '../api/wiper';
 import { DEFAULT_OPTIONS, matchSummary, toScanParams, type DupOptions } from './dupOptions';

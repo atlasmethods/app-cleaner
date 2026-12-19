@@ -1,3 +1,4 @@
+// System restore helpers: point labels, delete rules and messages.
 import type { PointKind, RestorePoint } from '../api/restore';
 
 export const KIND_LABEL: Record<PointKind, string> = {
@@ -12,7 +13,6 @@ export function kindLabel(kind: PointKind): string {
   return KIND_LABEL[kind] ?? kind;
 }
 
-/** Why a point cannot be deleted (shown next to the disabled button), or null when it can. */
 export function deleteBlockedReason(p: RestorePoint): string | null {
   if (p.deletable) return null;
   if (p.isNewest) return 'The most recent restore point cannot be deleted';
@@ -41,7 +41,6 @@ export function backupKindLabel(p: RestorePoint): string {
   }
 }
 
-/** What the confirmation before restoring a ClearSweep backup says. */
 export function restoreMessage(p: RestorePoint): string {
   switch (p.backupKind) {
     case 'startup':
@@ -53,17 +52,14 @@ export function restoreMessage(p: RestorePoint): string {
   }
 }
 
-/** Points the user can roll back to with ClearSweep itself. */
 export function restorablePoints(points: RestorePoint[]): RestorePoint[] {
   return points.filter((p) => p.restorable);
 }
 
-/** More than one Windows restore point exists, so "delete all but the newest" does something. */
 export function hasOlderWindowsPoints(points: RestorePoint[]): boolean {
   return points.filter((p) => p.kind === 'windows-restore-point').length > 1;
 }
 
-/** Split into the system's own points and ClearSweep's backups, keeping the order. */
 export function splitPoints(points: RestorePoint[]): { system: RestorePoint[]; backups: RestorePoint[] } {
   return {
     system: points.filter((p) => p.kind !== 'clearsweep-backup'),
@@ -71,7 +67,6 @@ export function splitPoints(points: RestorePoint[]): { system: RestorePoint[]; b
   };
 }
 
-/** Validates the description typed by the user the same way the server does. */
 export function descriptionProblem(d: string): string | null {
   const t = d.trim();
   if (t.length === 0) return 'Enter a description';

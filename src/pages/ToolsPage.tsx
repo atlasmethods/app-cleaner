@@ -1,3 +1,4 @@
+// Tools page.
 import { Tile } from '../components/Tile';
 import { TOOLS } from '../nav';
 

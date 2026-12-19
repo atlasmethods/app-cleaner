@@ -1,14 +1,4 @@
-//! Windows startup items: `Run` / `RunOnce` values, startup folders, scheduled tasks,
-//! services and shell context-menu handlers.
-//!
-//! Reads of the registry go through [`StartupRegistry`] (a fake on other hosts, `winreg` on
-//! Windows). Everything that changes the system runs `reg.exe`, `schtasks.exe`, `sc.exe` or
-//! PowerShell through `ctx.runner` (elevated with `run_privileged` when machine-wide), so the
-//! exact commands are unit-tested on any host.
-//!
-//! Run values and startup-folder shortcuts are disabled the way Task Manager does it: by
-//! writing a 12-byte value (`03 00 00 00` + FILETIME) under
-//! `...\Explorer\StartupApproved\Run|Run32|StartupFolder`, never by deleting the entry.
+// Windows startup items: `Run` / `RunOnce` values, startup folders, scheduled tasks, services and shell context-menu handlers.
 
 use serde_json::Value;
 use std::path::Path;
@@ -22,8 +12,6 @@ use crate::runner::CmdOutput;
 
 use super::impact::exe_from_command;
 use super::model::{Entry, Kind, RunLoc, Scope, StartupItem, Target, WinHive};
-
-// ---------------------------------------------------------------- registry access
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum RegData {
@@ -42,22 +30,16 @@ impl RegData {
 }
 
 pub trait StartupRegistry {
-    /// Named values of a key (empty when the key does not exist).
     fn values(&self, hive: WinHive, key: &str) -> Vec<(String, RegData)>;
-    /// Names of the sub-keys.
     fn subkeys(&self, hive: WinHive, key: &str) -> Vec<String>;
-    /// The `(Default)` value.
     fn default_value(&self, hive: WinHive, key: &str) -> Option<String>;
     fn key_exists(&self, hive: WinHive, key: &str) -> bool;
 }
-
-// ---------------------------------------------------------------- Run keys
 
 pub const RUN: &str = r"Microsoft\Windows\CurrentVersion\Run";
 pub const RUN_ONCE: &str = r"Microsoft\Windows\CurrentVersion\RunOnce";
 pub const APPROVED: &str = r"Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
 
-/// `(tag, location)` for every Run-style key.
 pub fn run_locations() -> Vec<(&'static str, RunLoc)> {
     let l = |hive, key: String, approved| RunLoc {
         hive,
@@ -109,8 +91,6 @@ pub fn approved_key(hive: WinHive, sub: &str) -> String {
     format!(r"{root}\{APPROVED}\{sub}")
 }
 
-/// StartupApproved semantics: first byte even (0x02, 0x06) = enabled, odd (0x03, 0x07) =
-/// disabled; no value = enabled.
 pub fn approved_enabled(data: &[u8]) -> bool {
     data.first().is_none_or(|b| b & 1 == 0)
 }
@@ -119,8 +99,6 @@ fn filetime_now() -> u64 {
     (now_unix() + 11_644_473_600) * 10_000_000
 }
 
-/// The 12 bytes Task Manager writes: `03 00 00 00` + FILETIME when disabling,
-/// `02 00 00 00` + zeros when enabling.
 pub fn approved_value(enabled: bool) -> Vec<u8> {
     let mut v = vec![if enabled { 2 } else { 3 }, 0, 0, 0];
     if enabled {
@@ -149,7 +127,6 @@ fn approved_state(reg: &dyn StartupRegistry, hive: WinHive, sub: &str, name: &st
     }
 }
 
-/// Startup entries that Windows itself relies on.
 fn run_is_critical(name: &str, cmd: &str) -> bool {
     let n = name.to_lowercase();
     let c = cmd.to_lowercase();
@@ -220,9 +197,6 @@ pub fn collect_run(reg: &dyn StartupRegistry) -> Vec<Entry> {
     out
 }
 
-// ---------------------------------------------------------------- startup folders
-
-/// `.lnk` targets resolved by one PowerShell call: `[{Name, Target, Args}]`.
 pub fn lnk_script(dir: &Path) -> String {
     let d = dir.to_string_lossy().replace('\'', "''");
     format!(
@@ -234,7 +208,6 @@ pub fn lnk_script(dir: &Path) -> String {
     )
 }
 
-/// One JSON object or an array of them (PowerShell's `ConvertTo-Json` collapses singletons).
 pub fn json_objects(text: &str) -> Vec<Value> {
     let t = text.trim().trim_start_matches('\u{feff}');
     if t.is_empty() {
@@ -361,9 +334,6 @@ pub fn collect_folders(ctx: &Ctx, reg: &dyn StartupRegistry) -> Vec<Entry> {
     out
 }
 
-// ---------------------------------------------------------------- scheduled tasks
-
-/// RFC 4180 CSV records (quoted fields may contain commas, quotes and line breaks).
 pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     let mut row: Vec<String> = Vec::new();
@@ -417,13 +387,11 @@ pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Task {
-    /// Full name including folder, e.g. `\Vendor\Updater`.
     pub name: String,
     pub command: String,
     pub author: String,
     pub run_as: String,
     pub disabled: bool,
-    /// The state text was in a language we do not know.
     pub state_unknown: bool,
 }
 
@@ -487,7 +455,6 @@ const ENABLED_WORDS: &[&str] = &[
     "zapnuto",
 ];
 
-/// `Some(true)` = disabled, `Some(false)` = enabled, `None` = unrecognised language.
 fn state_disabled(text: &str) -> Option<bool> {
     let t = text.trim().to_lowercase();
     if t.is_empty() {
@@ -502,9 +469,6 @@ fn state_disabled(text: &str) -> Option<bool> {
     None
 }
 
-/// Parse `schtasks /query /fo csv /v`. The header row is repeated (once per folder), tasks
-/// with several triggers span several rows, and the header text is localised, so columns are
-/// addressed by position and header rows are recognised by equality with the first row.
 pub fn parse_schtasks(csv: &str) -> Vec<Task> {
     let rows = parse_csv(csv);
     let Some(header) = rows.first().cloned() else {
@@ -593,8 +557,6 @@ pub fn collect_tasks(ctx: &Ctx) -> Vec<Entry> {
         .collect()
 }
 
-// ---------------------------------------------------------------- services
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Service {
     pub name: String,
@@ -675,9 +637,6 @@ pub fn collect_services(ctx: &Ctx) -> Vec<Entry> {
         .collect()
 }
 
-// ---------------------------------------------------------------- context menu handlers
-
-/// `(tag, path below <Classes>)`
 pub const CONTEXT_CLASSES: &[(&str, &str)] = &[
     ("all-files", r"*\shellex\ContextMenuHandlers"),
     ("directory", r"Directory\shellex\ContextMenuHandlers"),
@@ -815,10 +774,6 @@ pub fn collect_context(ctx: &Ctx, reg: &dyn StartupRegistry) -> Vec<Entry> {
     out
 }
 
-// ---------------------------------------------------------------- acting
-
-/// Arguments that end up in a `reg` / `schtasks` / PowerShell command line: no quotes,
-/// percent signs or control characters.
 pub fn arg_ok(s: &str) -> bool {
     !s.is_empty()
         && !s
@@ -982,7 +937,6 @@ pub fn delete_run_value(ctx: &Ctx, loc: &RunLoc, name: &str) -> Result<()> {
         "reg delete",
     )?;
     if let Some(sub) = loc.approved {
-        // The approval record is left over otherwise. Best effort.
         let akey = format!(r"{}\{}", loc.hive.name(), approved_key(loc.hive, sub));
         let _ = reg_run(ctx, loc.hive, &["delete", &akey, "/v", name, "/f"]);
     }
@@ -1012,8 +966,6 @@ pub fn delete_context_handler(ctx: &Ctx, hive: WinHive, key: &str, handler: &str
     let full = format!(r"{}\{key}\{handler}", hive.name());
     ensure_ok(reg_run(ctx, hive, &["delete", &full, "/f"])?, "reg delete")
 }
-
-// ---------------------------------------------------------------- real registry
 
 #[cfg(windows)]
 pub struct RealStartupRegistry;

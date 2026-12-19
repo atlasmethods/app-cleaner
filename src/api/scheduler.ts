@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::scheduler` (serde camelCase). */
+// Mirrors `sweep_core::features::scheduler` (serde camelCase).
 export const SCHEDULER_METHODS = [
   'scheduler.list',
   'scheduler.add',
@@ -15,7 +15,6 @@ export type Frequency = 'hourly' | 'daily' | 'weekly' | 'monthly' | 'on_login';
 
 export interface ScheduleAction {
   kind: 'clean';
-  /** null = the rules enabled in Settings when it runs */
   rules: string[] | null;
 }
 
@@ -31,11 +30,8 @@ export interface Schedule {
   name: string;
   enabled: boolean;
   frequency: Frequency;
-  /** HH:MM, 24 hours (for hourly only the minutes count) */
   time: string;
-  /** ISO weekdays: 1 = Monday .. 7 = Sunday */
   weekdays: number[];
-  /** 1..28 */
   dayOfMonth: number;
   action: ScheduleAction;
   createdAt: string;
@@ -43,7 +39,6 @@ export interface Schedule {
   lastResult?: LastResult;
 }
 
-/** Body of `scheduler.add` (and, with `id`, `scheduler.update`). */
 export interface ScheduleInput {
   name: string;
   enabled: boolean;

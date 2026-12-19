@@ -1,3 +1,4 @@
+// Overwrite files and folders so they cannot be recovered, then remove them.
 import { CircleAlert, CircleCheck, FileX, Loader2, Plus, ShieldAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { SecureDeleteParams, SecureDeleteResult } from '../api/secure_delete';
@@ -11,7 +12,6 @@ import { formatBytes } from '../lib/format';
 import { PASS_OPTIONS, isPasses } from '../lib/wipe';
 import { SHRED_WORD, parsePaths, pathProblem, summarize } from '../lib/shred';
 
-/** Overwrite files and folders so they cannot be recovered, then remove them. */
 export default function FileShredderPage() {
   const shred = useCall<SecureDeleteResult, SecureDeleteParams>('secure_delete.delete');
   const settingsCall = useCall<Settings>('settings.get');
@@ -30,7 +30,6 @@ export default function FileShredderPage() {
     void loadSettings();
   }, [loadSettings]);
   const defaultPasses = settingsCall.data?.secureDelete.passes;
-  // The saved default applies until the user picks a value themselves.
   const shownPasses: Passes = passesTouched || !defaultPasses ? passes : defaultPasses;
 
   const running = shred.loading;
@@ -61,13 +60,11 @@ export default function FileShredderPage() {
     const r = await shred.run({ paths, passes: shownPasses });
     if (r) {
       setReport(r);
-      // Keep what failed so the user can see it (and retry); drop what is gone.
       const failed = new Set(r.results.filter((x) => !x.ok).map((x) => x.path));
       setPaths((cur) => cur.filter((p) => failed.has(p)));
     }
   };
 
-  // The result is below the form: bring it into view when it arrives.
   useEffect(() => {
     if (report) resultRef.current?.scrollIntoView?.({ block: 'start' });
   }, [report]);

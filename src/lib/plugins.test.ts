@@ -1,3 +1,4 @@
+// Tests for plugins.ts.
 import { describe, expect, it } from 'vitest';
 import type { Plugin } from '../api/browser_plugins';
 import { closeBrowserName, filterPlugins, groupPlugins, profileTitle } from './plugins';

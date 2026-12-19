@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::sysinfo` (serde camelCase). */
+// Mirrors `sweep_core::features::sysinfo` (serde camelCase).
 
 export interface OsInfo {
   name: string;
@@ -10,14 +10,11 @@ export interface OsInfo {
 
 export interface CpuInfo {
   brand: string;
-  /** logical cores */
   cores: number;
-  /** average utilisation 0..100 */
   usage: number;
 }
 
 export interface MemoryInfo {
-  /** bytes */
   total: number;
   used: number;
 }
@@ -25,7 +22,6 @@ export interface MemoryInfo {
 export interface DiskInfo {
   name: string;
   mount: string;
-  /** bytes */
   total: number;
   available: number;
   fs: string;

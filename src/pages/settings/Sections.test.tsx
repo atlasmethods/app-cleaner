@@ -1,3 +1,4 @@
+// Tests for the Settings page sections.
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -268,7 +269,6 @@ describe('Scheduled Cleaning, Startup, Language and About sections', () => {
     await user.click(screen.getByTestId('about-open-data'));
     const note = await screen.findByTestId('about-open-error');
     expect(note).toHaveTextContent('xdg-open');
-    // a missing file manager is information, not a failure
     expect(note).not.toHaveClass('text-danger');
     expect(note).toHaveAttribute('role', 'status');
   });

@@ -1,3 +1,4 @@
+// Tests for ErrorBanner.
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { ApiCallError } from '../lib/transport';

@@ -1,4 +1,4 @@
-//! Firefox profile discovery: `profiles.ini` first, then a glob-style fallback.
+// Firefox profile discovery: `profiles.ini` first, then a glob-style fallback.
 
 use std::collections::HashSet;
 use std::fs;
@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use crate::ctx::{Env, Os};
 use crate::safety::{key_of_path, normalize};
 
-/// Directories that may contain `profiles.ini` for the current OS.
 fn roots(env: &Env) -> Vec<PathBuf> {
     match env.os {
         Os::Linux => vec![
@@ -27,7 +26,6 @@ fn is_real_dir(p: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Parse `profiles.ini` into profile directories (relative ones resolved against `root`).
 pub fn parse_profiles_ini(root: &Path, text: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut in_profile = false;
@@ -78,9 +76,6 @@ fn looks_like_profile(dir: &Path) -> bool {
         .any(|f| dir.join(f).exists())
 }
 
-/// All existing Firefox profile directories: from `profiles.ini` plus any directory in
-/// the profile roots that looks like a profile (name contains a dot and holds profile
-/// files). Symlinked profile directories are ignored. Sorted, de-duplicated.
 pub fn profile_dirs(env: &Env) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     for root in roots(env) {
@@ -143,13 +138,10 @@ mod tests {
         let root = e.home.join(".mozilla/firefox");
         fs::create_dir_all(root.join("aaa.default-release")).unwrap();
         fs::write(root.join("aaa.default-release/places.sqlite"), "").unwrap();
-        // only found by the fallback (not in profiles.ini)
         fs::create_dir_all(root.join("bbb.dev-edition")).unwrap();
         fs::write(root.join("bbb.dev-edition/prefs.js"), "").unwrap();
-        // junk that must not be treated as a profile
         fs::create_dir_all(root.join("Crash Reports")).unwrap();
         fs::create_dir_all(root.join("ccc.empty")).unwrap();
-        // custom location from the ini
         let custom = d.path().join("custom-profile");
         fs::create_dir_all(&custom).unwrap();
         fs::write(
@@ -160,7 +152,6 @@ mod tests {
             ),
         )
         .unwrap();
-        // a nonexistent one in the ini is dropped
         let mut ini = fs::read_to_string(root.join("profiles.ini")).unwrap();
         ini.push_str("[Profile2]\nIsRelative=1\nPath=gone.profile\n");
         fs::write(root.join("profiles.ini"), ini).unwrap();

@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::uninstall` (serde camelCase). */
+// Mirrors `sweep_core::features::uninstall` (serde camelCase).
 export const UNINSTALL_METHODS = [
   'uninstall.list',
   'uninstall.run',
@@ -27,7 +27,6 @@ export interface AppEntry {
   name: string;
   version: string;
   publisher: string;
-  /** YYYY-MM-DD */
   installDate?: string;
   sizeBytes?: number;
   source: AppSource;
@@ -55,7 +54,6 @@ export interface RunResult {
   rebootRequired: boolean;
   leftovers: Leftover[];
   bundleId?: string;
-  /** remove_entry / rename_entry */
   backupPath?: string;
   newName?: string;
 }

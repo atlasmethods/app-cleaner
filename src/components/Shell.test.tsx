@@ -1,3 +1,4 @@
+// Tests for the app shell: nav rail and error pages.
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';

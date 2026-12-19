@@ -1,11 +1,4 @@
-//! macOS startup items: launchd agents / daemons and login items.
-//!
-//! - Agents live in `~/Library/LaunchAgents` and `/Library/LaunchAgents`, daemons in
-//!   `/Library/LaunchDaemons`. State comes from `launchctl print-disabled` (the override
-//!   database) and falls back to the plist's own `Disabled` key.
-//! - Disabling runs `launchctl disable <domain>/<label>` (daemons: elevated); the running job
-//!   is only stopped (`launchctl bootout`) when the caller asks for it.
-//! - Login items come from System Events and can only be deleted, not disabled.
+// macOS startup items: launchd agents / daemons and login items.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -18,8 +11,6 @@ use crate::pkgutil::summarize;
 use super::impact::exe_from_command;
 use super::model::{Entry, Kind, Scope, StartupItem, Target, ToggleOpts};
 
-/// `launchctl print-disabled` -> `label -> disabled`. Understands both the
-/// `=> disabled|enabled` and the older `=> true|false` spellings.
 pub fn parse_print_disabled(out: &str) -> HashMap<String, bool> {
     let mut m = HashMap::new();
     for line in out.lines() {
@@ -228,7 +219,6 @@ pub fn set_enabled(ctx: &Ctx, target: &Target, enabled: bool, opts: ToggleOpts) 
         )));
     }
     if !enabled && opts.stop_now {
-        // Not loaded is fine.
         let _ = if *daemon {
             run_privileged(ctx, "launchctl", &["bootout", &svc])
         } else {
@@ -238,8 +228,6 @@ pub fn set_enabled(ctx: &Ctx, target: &Target, enabled: bool, opts: ToggleOpts) 
     Ok(())
 }
 
-// ---------------------------------------------------------------- login items
-
 pub const LOGIN_ITEMS_SCRIPT: &str = "tell application \"System Events\"\n\
      set out to \"\"\n\
      repeat with li in every login item\n\
@@ -248,7 +236,6 @@ pub const LOGIN_ITEMS_SCRIPT: &str = "tell application \"System Events\"\n\
      return out\n\
      end tell";
 
-/// `name<TAB>path` lines.
 pub fn parse_login_items(out: &str) -> Vec<(String, String)> {
     out.lines()
         .filter_map(|l| {

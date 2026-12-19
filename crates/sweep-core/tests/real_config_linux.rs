@@ -1,10 +1,4 @@
-//! Real-filesystem, real-process test of the config-issues cleaner: broken launchers, autostart
-//! entries, links and `mimeapps.list` in a throwaway HOME are found, fixed, and restored
-//! byte-for-byte. `#[ignore]`d like the other `real_` tests:
-//!
-//! ```text
-//! cargo test -p sweep-core -- --ignored real_
-//! ```
+// Real-filesystem, real-process test of the config-issues cleaner: broken launchers, autostart entries, links and `mimeapps.list` in a throwaway HOME are found
 
 #![cfg(target_os = "linux")]
 
@@ -36,7 +30,6 @@ fn real_config_issues_scan_fix_restore() {
     let env = Env::for_test(tmp.path());
     fs::create_dir_all(&env.home).unwrap();
     fs::create_dir_all(&env.root).unwrap();
-    // real runner, sandboxed paths
     let ctx = Ctx::new(env.clone(), Arc::new(SystemRunner));
 
     let apps = env.user_data_dir.join("applications");

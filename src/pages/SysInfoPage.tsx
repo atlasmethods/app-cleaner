@@ -1,3 +1,4 @@
+// System info page.
 import { useEffect } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { SysInfo } from '../api/sysinfo';

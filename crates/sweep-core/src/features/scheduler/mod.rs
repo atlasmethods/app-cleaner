@@ -1,24 +1,4 @@
-//! Scheduler: run cleans on a schedule.
-//!
-//! Schedules live in `<data>/schedules.json` and are mirrored into the operating system's own
-//! scheduler (see [`sync`]) so they run even when ClearSweep is closed. The OS job runs
-//! `<job_exe> clean --auto --source scheduled --schedule <id>`, which records `lastRun` /
-//! `lastResult` through [`run_schedule`].
-//!
-//! Methods:
-//! - `scheduler.list`: every schedule (`{id, name, enabled, frequency, time, weekdays,
-//!   dayOfMonth, action, createdAt, lastRun?, lastResult?}`).
-//! - `scheduler.add {name, frequency, time?, weekdays?, dayOfMonth?, enabled?, action?}`.
-//! - `scheduler.update {id, ...any of the above}`.
-//! - `scheduler.remove {id}`: `{removed, warnings}`; the OS job is removed best effort.
-//! - `scheduler.set_enabled {id, enabled}`.
-//! - `scheduler.run_now {id}`: run the schedule's clean immediately (also when disabled) and
-//!   record the result: `{schedule, report}`.
-//! - `scheduler.backend`: `{kind, available, detail}` for the OS mechanism in use.
-//!
-//! Add / update / set_enabled change the OS first and save only when that worked, so the
-//! file never claims a job the OS refused. `remove` deletes the schedule even when the OS
-//! cleanup partly fails (the leftovers are reported as warnings).
+// Scheduler: run cleans on a schedule.
 
 use std::fs;
 use std::path::PathBuf;
@@ -45,7 +25,6 @@ mod tests;
 
 pub use model::{Action, ActionKind, Frequency, LastResult, NewSchedule, Schedule, UpdateSchedule};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "scheduler.list",
     "scheduler.add",
@@ -66,10 +45,7 @@ pub fn register(r: &mut Registry) {
     r.add("scheduler.backend", backend_handler);
 }
 
-/// Runs missed by the OS scheduler are only caught up when they are at least this late.
 const CATCH_UP_GRACE_MIN: i64 = 10;
-
-// ---------------------------------------------------------------- store
 
 static LOCK: Mutex<()> = Mutex::new(());
 
@@ -77,8 +53,6 @@ fn store_path(ctx: &Ctx) -> PathBuf {
     ctx.env.data_dir.join("schedules.json")
 }
 
-/// Serialises read-modify-write cycles between threads and between processes (the desktop
-/// app, the agent and OS-launched jobs all write this file).
 struct StoreGuard {
     _mutex: std::sync::MutexGuard<'static, ()>,
     file: fs::File,
@@ -106,7 +80,6 @@ fn lock_store(ctx: &Ctx) -> Result<StoreGuard> {
     })
 }
 
-/// All schedules. A damaged file is an error (never silently replaced).
 pub fn load(ctx: &Ctx) -> Result<Vec<Schedule>> {
     let bytes = match fs::read(store_path(ctx)) {
         Ok(b) => b,
@@ -151,8 +124,6 @@ fn find(all: &[Schedule], id: &str) -> Result<usize> {
         .ok_or_else(|| ApiError::not_found(format!("no schedule with id `{id}`")))
 }
 
-// ---------------------------------------------------------------- operations
-
 pub fn add(ctx: &Ctx, new: NewSchedule) -> Result<Schedule> {
     add_with_exe(ctx, new, &crate::exe::job_exe())
 }
@@ -181,7 +152,6 @@ pub fn add_with_exe(ctx: &Ctx, new: NewSchedule, exe: &std::path::Path) -> Resul
     };
     s.validate(&all, &known_rule_ids(ctx))?;
     sync::sync(ctx, exe, &s).inspect_err(|_| {
-        // A half-installed job must not outlive the failed add.
         let _ = sync::remove(ctx, &s.id);
     })?;
     all.push(s.clone());
@@ -225,13 +195,10 @@ pub fn update_with_exe(ctx: &Ctx, u: UpdateSchedule, exe: &std::path::Path) -> R
     if s == old {
         return Ok(s);
     }
-    // Moving from `on_login` to a timed schedule (or back) would leave the other kind's
-    // artifact behind: clear the old one first.
     if (old.frequency == Frequency::OnLogin) != (s.frequency == Frequency::OnLogin) {
         let _ = sync::remove(ctx, &old.id);
     }
     if let Err(e) = sync::sync(ctx, exe, &s) {
-        // Put the OS back the way the saved schedule says.
         let _ = sync::sync(ctx, exe, &old);
         return Err(e);
     }
@@ -250,9 +217,6 @@ pub fn remove(ctx: &Ctx, id: &str) -> Result<Vec<String>> {
     Ok(warnings)
 }
 
-// ---------------------------------------------------------------- running
-
-/// Outcome of [`run_schedule`].
 pub struct RunOutcome {
     pub schedule: Schedule,
     pub report: Option<CleanReport>,
@@ -269,11 +233,6 @@ fn record(ctx: &Ctx, id: &str, result: LastResult) -> Result<Schedule> {
     Ok(all[i].clone())
 }
 
-/// Run schedule `id`'s clean (source `scheduled`) and record `lastRun` / `lastResult`.
-///
-/// With `require_enabled` (OS-launched jobs) a disabled schedule is refused with
-/// `InvalidParams`, so a job the OS could not remove in time cannot run. A failing clean is
-/// recorded as a failed result and returned in [`RunOutcome::error`].
 pub fn run_schedule(ctx: &Ctx, id: &str, job: &Job, require_enabled: bool) -> Result<RunOutcome> {
     let s = {
         let _g = lock_store(ctx)?;
@@ -287,7 +246,6 @@ pub fn run_schedule(ctx: &Ctx, id: &str, job: &Job, require_enabled: bool) -> Re
         )));
     }
     let settings = settings::load(ctx);
-    // Nobody can answer "ask" in a scheduled run, so it behaves like "skip".
     let opts = CleanOptions::from_settings(&settings, true);
     let run = cleaner::run_clean(ctx, s.action.rules.clone(), &opts, Source::Scheduled, job);
     match run {
@@ -340,13 +298,6 @@ pub fn run_schedule(ctx: &Ctx, id: &str, job: &Job, require_enabled: bool) -> Re
     }
 }
 
-/// Run the enabled schedules whose most recent due time was missed by the OS scheduler
-/// (machine off, cron down, ...). A schedule counts as missed when it was due at least ten
-/// minutes ago and has neither run (`lastRun`) nor been created since. Returns
-/// `(id, Ok(bytes removed) | Err(message))` for each one that was run.
-///
-/// The elapsed time is measured on the local calendar, so around a daylight-saving change the
-/// comparison can be an hour off: at worst one extra or one late clean.
 pub fn catch_up(
     ctx: &Ctx,
     clock: &dyn Clock,
@@ -389,8 +340,6 @@ pub fn catch_up(
     }
     ran
 }
-
-// ---------------------------------------------------------------- handlers
 
 fn params<T: for<'de> Deserialize<'de>>(v: Value) -> Result<T> {
     Ok(serde_json::from_value(v)?)

@@ -1,3 +1,4 @@
+// Tests for the schedule helpers.
 import { describe, expect, it } from 'vitest';
 import type { Schedule } from '../api/scheduler';
 import {

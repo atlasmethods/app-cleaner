@@ -1,20 +1,4 @@
-//! Keep the operating system's scheduler in step with `schedules.json`.
-//!
-//! Every add / update / enable / disable calls [`sync`]; every delete calls [`remove`].
-//! What is used depends on the OS (`ctx.env.os`, so all of it is unit-tested on any host):
-//!
-//! - Linux: systemd user units (`clearsweep-<id>.service` + `.timer`) when `systemctl --user`
-//!   works, otherwise tagged lines in the user's crontab. `on_login` is an XDG autostart entry
-//!   in both cases. Disabled schedules keep their unit files but the timer is disabled; with
-//!   cron a disabled schedule simply has no line.
-//! - Windows: `schtasks` tasks named `ClearSweep\<id>` (`/change /enable|/disable`). `on_login`
-//!   falls back to an `HKCU\...\Run` value when creating a logon task is refused (it needs
-//!   administrator rights on many systems).
-//! - macOS: `~/Library/LaunchAgents/app.clearsweep.schedule.<id>.plist`, loaded with
-//!   `launchctl bootstrap gui/<uid>`. A disabled schedule has no plist.
-//!
-//! Where nothing works ([`BackendKind::None`]) schedules are still stored, and the background
-//! agent runs the ones that are due while it is running.
+// Keep the operating system's scheduler in step with `schedules.json`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,7 +24,6 @@ pub enum BackendKind {
     Cron,
     Schtasks,
     Launchd,
-    /// Nothing usable: schedules are stored and run by the background agent only.
     None,
 }
 
@@ -49,11 +32,9 @@ pub enum BackendKind {
 pub struct Backend {
     pub kind: BackendKind,
     pub available: bool,
-    /// One sentence for the UI.
     pub detail: String,
 }
 
-/// Which mechanism runs schedules on this system, and whether it works.
 pub fn detect(ctx: &Ctx) -> Backend {
     let (kind, available, detail) = match ctx.env.os {
         Os::Linux => {
@@ -149,8 +130,6 @@ fn run(ctx: &Ctx, program: &str, args: &[String]) -> Result<crate::runner::CmdOu
     ctx.runner.run(program, &refs)
 }
 
-// ---------------------------------------------------------------- locations
-
 pub fn systemd_dir(ctx: &Ctx) -> PathBuf {
     ctx.env.config_dir.join("systemd").join("user")
 }
@@ -170,9 +149,6 @@ pub fn launchd_plist_path(ctx: &Ctx, id: &str) -> PathBuf {
         .join(format!("{}.plist", gen::launchd_label(id)))
 }
 
-// ---------------------------------------------------------------- public API
-
-/// Make the OS match `s` (install / update / enable / disable its job).
 pub fn sync(ctx: &Ctx, exe: &Path, s: &Schedule) -> Result<()> {
     let exe = osjobs::check_exe(exe)?;
     match ctx.env.os {
@@ -182,8 +158,6 @@ pub fn sync(ctx: &Ctx, exe: &Path, s: &Schedule) -> Result<()> {
     }
 }
 
-/// Remove every OS artifact of schedule `id`, whichever mechanism created it. Best effort:
-/// returns what could not be cleaned up.
 pub fn remove(ctx: &Ctx, id: &str) -> Vec<String> {
     let mut warnings = Vec::new();
     if !super::model::valid_id(id) {
@@ -206,8 +180,6 @@ pub fn remove(ctx: &Ctx, id: &str) -> Vec<String> {
     warnings
 }
 
-// ---------------------------------------------------------------- Linux
-
 fn sync_linux(ctx: &Ctx, exe: &str, s: &Schedule) -> Result<()> {
     if s.frequency == Frequency::OnLogin {
         let path = login_entry_path(ctx, &s.id);
@@ -220,7 +192,6 @@ fn sync_linux(ctx: &Ctx, exe: &str, s: &Schedule) -> Result<()> {
     match detect(ctx).kind {
         BackendKind::Systemd => install_systemd(ctx, exe, s),
         BackendKind::Cron => install_cron(ctx, exe, s),
-        // Nothing to talk to: the schedule is stored and the agent runs it.
         _ => Ok(()),
     }
 }
@@ -245,7 +216,6 @@ fn install_systemd(ctx: &Ctx, exe: &str, s: &Schedule) -> Result<()> {
             "systemctl enable",
         )?;
         if previous.is_some_and(|p| p != timer) {
-            // A running timer keeps its old calendar until restarted.
             check(
                 ctx.runner.run("systemctl", &["--user", "restart", &unit])?,
                 "systemctl restart",
@@ -268,7 +238,6 @@ fn remove_systemd(ctx: &Ctx, id: &str) -> Result<()> {
         return Ok(());
     }
     let unit = gen::systemd_timer_name(id);
-    // Failing to disable (unit not loaded) must not stop the files from being removed.
     let _ = ctx
         .runner
         .run("systemctl", &["--user", "disable", "--now", &unit]);
@@ -278,8 +247,6 @@ fn remove_systemd(ctx: &Ctx, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// The user's crontab. A missing crontab is empty; any other failure is an error, so that
-/// an unreadable crontab is never overwritten.
 pub fn read_crontab_strict(ctx: &Ctx) -> Result<String> {
     let o = ctx.runner.run("crontab", &["-l"])?;
     if o.success() {
@@ -321,8 +288,6 @@ fn remove_cron(ctx: &Ctx, id: &str) -> Result<()> {
     xdg::install_crontab(ctx, &gen::cron_upsert(&text, id, None))
 }
 
-// ---------------------------------------------------------------- Windows
-
 fn win_run_key() -> String {
     format!(r"{}\Software\{}", WinHive::Hkcu.name(), win::RUN)
 }
@@ -339,7 +304,6 @@ fn sync_windows(ctx: &Ctx, exe: &str, s: &Schedule) -> Result<()> {
         return check(create, "schtasks /create");
     }
     if s.frequency == Frequency::OnLogin {
-        // A stale Run value from an earlier fallback would run the job twice.
         let _ = win_delete_run_value(ctx, &s.id);
     }
     if !s.enabled {
@@ -351,7 +315,6 @@ fn sync_windows(ctx: &Ctx, exe: &str, s: &Schedule) -> Result<()> {
     Ok(())
 }
 
-/// Creating a logon task is refused without administrator rights: use the per-user Run key.
 fn win_login_fallback(
     ctx: &Ctx,
     exe: &str,
@@ -393,7 +356,7 @@ fn win_delete_run_value(ctx: &Ctx, id: &str) -> Result<()> {
     let key = win_run_key();
     let q = ctx.runner.run("reg", &["query", &key, "/v", &name]);
     if !matches!(q, Ok(ref o) if o.success()) {
-        return Ok(()); // nothing there
+        return Ok(());
     }
     check(
         ctx.runner
@@ -406,7 +369,6 @@ fn remove_windows(ctx: &Ctx, id: &str) -> Result<()> {
     let mut first: Option<ApiError> = None;
     if ctx.runner.which("schtasks").is_some() {
         match run(ctx, "schtasks", &gen::schtasks_delete_args(id)) {
-            // "The system cannot find the file specified": nothing to delete.
             Ok(o) if !o.success() => {
                 let msg = format!("{} {}", o.stderr, o.stdout).to_lowercase();
                 if !(msg.contains("cannot find") || msg.contains("does not exist")) {
@@ -426,8 +388,6 @@ fn remove_windows(ctx: &Ctx, id: &str) -> Result<()> {
         (None, r) => r,
     }
 }
-
-// ---------------------------------------------------------------- macOS
 
 fn sync_macos(ctx: &Ctx, exe: &str, s: &Schedule) -> Result<()> {
     if ctx.runner.which("launchctl").is_none() {

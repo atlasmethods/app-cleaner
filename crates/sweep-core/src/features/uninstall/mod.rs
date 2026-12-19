@@ -1,20 +1,4 @@
-//! Uninstall: list installed applications, remove them, and clean up what they leave behind.
-//!
-//! Methods:
-//! - `uninstall.list`: installed applications (dpkg/rpm/pacman/flatpak/snap/AppImage,
-//!   the Windows `Uninstall` registry keys, macOS `.app` bundles, Homebrew).
-//! - `uninstall.run { id, force? }`: uninstall through the platform's own tool (elevated
-//!   when needed) and scan for leftovers afterwards. System components need `force`; a
-//!   package whose removal would drag others along is reported (`needsForce`) unless forced.
-//! - `uninstall.repair { id }` (Windows), `uninstall.remove_entry { id }` and
-//!   `uninstall.rename_entry { id, name }` (Windows; the key is exported to
-//!   `<data>/backups/uninstall-<ts>.reg` first).
-//! - `uninstall.leftovers { name, id, bundleId? }` / `uninstall.remove_leftovers { name, id,
-//!   bundleId?, paths }`: removal re-scans on the server and only deletes the intersection,
-//!   and only for applications ClearSweep itself uninstalled (see [`ledger`]).
-//!
-//! Ids are the ones returned by `uninstall.list`; the client never supplies commands or paths
-//! for the uninstall itself (the entry is looked up again server-side).
+// Uninstall: list installed applications, remove them, and clean up what they leave behind.
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -45,7 +29,6 @@ use model::{Action, Found, Hive, WinAction};
 pub use model::{AppEntry, Leftover, RunResult, Source};
 use windows::UninstallRegistry;
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "uninstall.list",
     "uninstall.run",
@@ -66,15 +49,12 @@ pub fn register(r: &mut Registry) {
     r.add("uninstall.remove_leftovers", remove_leftovers_handler);
 }
 
-// ---------------------------------------------------------------- registry access
-
 type RegHandle = Rc<dyn UninstallRegistry>;
 
 thread_local! {
     static REG_OVERRIDE: RefCell<Option<RegHandle>> = const { RefCell::new(None) };
 }
 
-/// Run `f` with `reg` standing in for the Windows registry on this thread (tests only).
 #[cfg(test)]
 pub fn with_registry<T>(reg: impl UninstallRegistry + 'static, f: impl FnOnce() -> T) -> T {
     struct Restore(Option<RegHandle>);
@@ -104,8 +84,6 @@ fn registry_handle() -> Result<RegHandle> {
     }
 }
 
-// ---------------------------------------------------------------- collection
-
 fn run_ok(ctx: &Ctx, program: &str, args: &[&str]) -> Option<String> {
     ctx.runner
         .run(program, args)
@@ -114,14 +92,10 @@ fn run_ok(ctx: &Ctx, program: &str, args: &[&str]) -> Option<String> {
         .map(|o| o.stdout)
 }
 
-/// Everything installed on this machine, sorted by name. A tool that is missing or fails
-/// simply contributes nothing.
 pub fn collect(ctx: &Ctx, job: &Job) -> Result<Vec<Found>> {
     collect_with(ctx, job, true)
 }
 
-/// `sizes = false` skips the (slow) size measurement of macOS app bundles; used when an entry is
-/// only being looked up.
 fn collect_with(ctx: &Ctx, job: &Job, sizes: bool) -> Result<Vec<Found>> {
     let mut all: Vec<Found> = Vec::new();
     let step = |msg: &str| {
@@ -211,8 +185,6 @@ fn find(ctx: &Ctx, job: &Job, id: &str) -> Result<Found> {
         .ok_or_else(|| ApiError::not_found(format!("`{id}` is not installed (any more)")))
 }
 
-// ---------------------------------------------------------------- params
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct IdParams {
@@ -239,14 +211,10 @@ struct LeftoverParams {
     paths: Vec<String>,
 }
 
-// ---------------------------------------------------------------- list
-
 fn list_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
     let apps: Vec<AppEntry> = collect(ctx, job)?.into_iter().map(|f| f.entry).collect();
     Ok(serde_json::to_value(apps)?)
 }
-
-// ---------------------------------------------------------------- run
 
 fn base_result(f: &Found) -> RunResult {
     RunResult {
@@ -282,7 +250,6 @@ fn finish(mut r: RunResult, out: &CmdOutput, ok_codes: &[i32], what: &str) -> Ru
     r
 }
 
-/// Packages `apt-get -s remove <pkg>` would remove besides `pkg` itself.
 pub fn apt_dependents(sim: &str, pkg: &str) -> Vec<String> {
     let arch_prefix = format!("{pkg}:");
     sim.lines()
@@ -293,7 +260,6 @@ pub fn apt_dependents(sim: &str, pkg: &str) -> Vec<String> {
         .collect()
 }
 
-/// `rpm -q --whatrequires` output -> package names (empty when nothing requires it).
 pub fn rpm_dependents(out: &CmdOutput) -> Vec<String> {
     if !out.success() {
         return Vec::new();
@@ -459,7 +425,6 @@ fn trash_mac_app(ctx: &Ctx, path: &std::path::Path, mut r: RunResult) -> Result<
             Ok(r)
         }
         other => {
-            // Finder refused (or is unavailable): a per-user app can be moved by hand.
             let home_apps = ctx.env.home.join("Applications");
             if path.parent() == crate::safety::canonicalize(&home_apps).ok().as_deref() {
                 let trash = ctx.env.home.join(".Trash");
@@ -488,8 +453,6 @@ fn trash_mac_app(ctx: &Ctx, path: &std::path::Path, mut r: RunResult) -> Result<
         }
     }
 }
-
-// ---------------------------------------------------------------- Windows-only actions
 
 fn require_windows(ctx: &Ctx, what: &str) -> Result<()> {
     if ctx.env.os != Os::Windows {
@@ -552,7 +515,6 @@ fn backup_file(ctx: &Ctx) -> Result<PathBuf> {
     Err(ApiError::io("could not choose a backup file name"))
 }
 
-/// Export the entry's registry key to a `.reg` file; nothing is modified when this fails.
 fn backup_key(ctx: &Ctx, w: &WinAction) -> Result<PathBuf> {
     if !windows::key_name_ok(&w.key_name) {
         return Err(ApiError::invalid_params("unsafe registry key name"));
@@ -627,8 +589,6 @@ fn rename_entry_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     Ok(v)
 }
 
-// ---------------------------------------------------------------- leftovers
-
 fn validate_leftover_params(p: &LeftoverParams) -> Result<()> {
     if p.name.trim().is_empty() || p.name.len() > 300 || p.id.len() > 1000 {
         return Err(ApiError::invalid_params(
@@ -664,15 +624,12 @@ fn remove_leftovers_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value
     if p.paths.is_empty() {
         return Err(ApiError::invalid_params("`paths` is empty"));
     }
-    // Only applications that ClearSweep itself uninstalled: the leftover cleaner must not be
-    // usable to point at the data of a program that is in use.
     let recorded = ledger::find(ctx, &p.id, &p.name).ok_or_else(|| {
         ApiError::permission_denied(format!(
             "`{}` was not uninstalled by ClearSweep (recently), so its leftovers cannot be removed from here",
             p.name
         ))
     })?;
-    // Never touch data of something that is still installed (same id or same name).
     let want = normalize_name(&p.name);
     if collect_with(ctx, job, false)?
         .iter()

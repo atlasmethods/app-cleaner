@@ -1,8 +1,4 @@
-//! Windows "Programs and Features": the `Uninstall` registry keys.
-//!
-//! Reading the registry sits behind [`UninstallRegistry`] so parsing, filtering and the
-//! uninstall-string handling are unit-tested on any host with a fake; the real
-//! implementation (`winreg`) is compiled on Windows only.
+// Windows "Programs and Features": the `Uninstall` registry keys.
 
 use std::collections::HashMap;
 
@@ -16,7 +12,6 @@ pub enum RegValue {
     Dword(u32),
 }
 
-/// One subkey of an `Uninstall` key with its values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegEntry {
     pub hive: Hive,
@@ -64,11 +59,9 @@ impl RegEntry {
 }
 
 pub trait UninstallRegistry {
-    /// Every subkey of the three `Uninstall` keys (HKLM 64-bit, HKLM WOW6432Node, HKCU).
     fn entries(&self) -> Result<Vec<RegEntry>>;
 }
 
-/// `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`
 pub fn is_guid_key(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() != 38 || b[0] != b'{' || b[37] != b'}' {
@@ -89,15 +82,12 @@ const UPDATE_RELEASE_TYPES: &[&str] = &[
     "critical update",
 ];
 
-/// Turn raw registry entries into list entries, dropping updates, child entries and
-/// nameless keys.
 pub fn parse_entries(entries: &[RegEntry]) -> Vec<Found> {
     let mut v = Vec::new();
     for e in entries {
         let Some(name) = e.string("DisplayName") else {
             continue;
         };
-        // Patches and components of a parent product are not separate programs.
         if e.string("ParentKeyName").is_some() || e.string("ParentDisplayName").is_some() {
             continue;
         }
@@ -151,9 +141,6 @@ pub fn parse_entries(entries: &[RegEntry]) -> Vec<Found> {
     v
 }
 
-// ---------------------------------------------------------------- command lines
-
-/// Expand `%NAME%` references (REG_EXPAND_SZ values are stored unexpanded).
 pub fn expand_env(s: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = s;
@@ -181,8 +168,6 @@ pub fn expand_env(s: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
     out
 }
 
-/// Split arguments the way `CommandLineToArgvW` does for the common cases: whitespace
-/// separates, double quotes group (and are removed).
 pub fn split_args(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -212,12 +197,6 @@ pub fn split_args(s: &str) -> Vec<String> {
     out
 }
 
-/// Split a registry command line into program and arguments.
-///
-/// - `"C:\Program Files\App\unins000.exe" /SILENT` (quoted program)
-/// - `MsiExec.exe /X{GUID}`
-/// - `C:\Program Files\App\uninst.exe /S` (unquoted path containing spaces: the program
-///   ends at the first `.exe` / `.com` / `.bat` / `.cmd` boundary, as `CreateProcess` guesses)
 pub fn parse_command_line(cmd: &str) -> Option<(String, Vec<String>)> {
     let cmd = cmd.trim();
     if cmd.is_empty() {
@@ -236,7 +215,6 @@ pub fn parse_command_line(cmd: &str) -> Option<(String, Vec<String>)> {
         let mut from = 0;
         while let Some(i) = lower[from..].find(ext) {
             let end = from + i + ext.len();
-            // The extension must end the token (followed by whitespace or the end).
             let boundary = match lower[end..].chars().next() {
                 None => true,
                 Some(c) => c.is_whitespace(),
@@ -252,7 +230,6 @@ pub fn parse_command_line(cmd: &str) -> Option<(String, Vec<String>)> {
     Some((prog, it.collect()))
 }
 
-/// `MsiExec.exe /I{GUID}` means "install/modify"; uninstalling needs `/X{GUID}`.
 pub fn msi_install_to_uninstall(args: &mut [String]) {
     for a in args.iter_mut() {
         let lower = a.to_lowercase();
@@ -264,7 +241,6 @@ pub fn msi_install_to_uninstall(args: &mut [String]) {
     }
 }
 
-/// Program + args to run to uninstall `w` (quiet variant preferred).
 pub fn uninstall_command(w: &WinAction) -> Option<(String, Vec<String>)> {
     let raw = w
         .quiet_uninstall_string
@@ -283,8 +259,6 @@ pub fn uninstall_command(w: &WinAction) -> Option<(String, Vec<String>)> {
     Some((prog, args))
 }
 
-/// Program + args to repair `w`: `msiexec /fa {GUID}` for Windows Installer products,
-/// otherwise its `ModifyPath`.
 pub fn repair_command(w: &WinAction) -> Option<(String, Vec<String>)> {
     if let Some(code) = &w.msi_product_code {
         return Some(("msiexec".into(), vec!["/fa".into(), code.clone()]));
@@ -293,7 +267,6 @@ pub fn repair_command(w: &WinAction) -> Option<(String, Vec<String>)> {
     parse_command_line(&raw)
 }
 
-/// Characters we refuse in registry key names / display names we pass to `reg.exe`.
 pub fn reg_arg_ok(s: &str) -> bool {
     !s.is_empty()
         && !s
@@ -301,13 +274,9 @@ pub fn reg_arg_ok(s: &str) -> bool {
             .any(|c| matches!(c, '"' | '%' | '\r' | '\n' | '\0') || c.is_control())
 }
 
-/// Sanity check for key names used to build `reg` paths.
 pub fn key_name_ok(s: &str) -> bool {
-    // Key names are anything without backslashes; reject option-like leading characters.
     reg_arg_ok(s) && !s.contains('\\') && !s.starts_with(['-', '/'])
 }
-
-// ---------------------------------------------------------------- real registry
 
 #[cfg(windows)]
 pub struct RealRegistry;
@@ -530,7 +499,6 @@ mod tests {
             parse_command_line(r#""C:\x\y.exe""#),
             Some((r"C:\x\y.exe".into(), vec![]))
         );
-        // quoted argument with spaces stays one argument
         assert_eq!(
             parse_command_line(r#"C:\a\b.exe --dir "C:\Some Dir" -q"#),
             Some((
@@ -538,7 +506,6 @@ mod tests {
                 vec!["--dir".into(), r"C:\Some Dir".into(), "-q".into()]
             ))
         );
-        // ".exe" inside a longer token is not a boundary
         assert_eq!(
             parse_command_line(r"C:\a\my.exe.config\run.exe /q"),
             Some((r"C:\a\my.exe.config\run.exe".into(), vec!["/q".into()]))
@@ -559,7 +526,6 @@ mod tests {
         assert_eq!(parse_command_line("   "), None);
         assert_eq!(parse_command_line(r#""unterminated"#), None);
         assert_eq!(parse_command_line(r#""" /x"#), None);
-        // no known extension: first token is the program
         assert_eq!(
             parse_command_line("uninstaller -q"),
             Some(("uninstaller".into(), vec!["-q".into()]))
@@ -618,7 +584,6 @@ mod tests {
         ];
         msi_install_to_uninstall(&mut a);
         assert_eq!(a, ["/X{GUID}", "/qn", "/X{G}"]);
-        // "/install" style switches are not touched
         let mut b = vec!["/install".to_string()];
         msi_install_to_uninstall(&mut b);
         assert_eq!(b, ["/install"]);

@@ -1,7 +1,6 @@
+/* Design tokens. */
 @import 'tailwindcss';
 
-/* Design tokens. Light is the default; dark follows the OS unless overridden
-   with data-theme="light" | "dark" on <html>. */
 :root {
   --bg: #f4f7f7;
   --surface: #ffffff;
@@ -95,7 +94,6 @@ body {
   outline-offset: 2px;
 }
 
-/* Placeholders keep the muted colour so they meet 4.5:1 too. */
 ::placeholder {
   color: var(--muted);
   opacity: 1;

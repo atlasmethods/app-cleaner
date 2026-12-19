@@ -1,3 +1,4 @@
+// Tests for the startup filters.
 import { describe, expect, it } from 'vitest';
 import type { StartupItem } from '../api/startup';
 import { deleteMessage, hiddenSystemCount, kindsPresent, subline, visibleItems } from './startup';

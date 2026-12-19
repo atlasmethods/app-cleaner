@@ -1,15 +1,4 @@
-//! Driver updater: find and install firmware / driver updates.
-//!
-//! Methods:
-//! - `driver_updater.scan`: Linux `fwupdmgr` firmware updates and a recommended
-//!   `ubuntu-drivers` package that is not installed; Windows Update driver updates (via the
-//!   `Microsoft.Update.Session` COM API in PowerShell); macOS firmware items from
-//!   `softwareupdate -l`.
-//! - `driver_updater.backup`: Windows only, `pnputil /export-driver *` into
-//!   `<data>/backups/drivers-<ts>`.
-//! - `driver_updater.update { ids }`: installs the selected updates. Ids are matched against a
-//!   fresh server-side scan. On Windows a backup is taken first and the update aborts if that
-//!   fails.
+// Driver updater: find and install firmware / driver updates.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -31,7 +20,6 @@ mod tests;
 
 pub use parse::{DSource, DriverEntry};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "driver_updater.scan",
     "driver_updater.backup",
@@ -61,8 +49,6 @@ struct UpdateParams {
     ids: Vec<String>,
 }
 
-// ---------------------------------------------------------------- scan
-
 fn has(ctx: &Ctx, p: &str) -> bool {
     ctx.runner.which(p).is_some()
 }
@@ -86,10 +72,8 @@ fn scan_fwupd(ctx: &Ctx) -> Result<Vec<DriverEntry>> {
     let out = ctx.runner.run("fwupdmgr", &["get-updates", "--json"])?;
     match out.status {
         0 => parse::parse_fwupd(&out.stdout).map_err(ApiError::io),
-        // FWUPD_EXIT_NOTHING_TO_DO: "No updatable devices" / "No updates available".
         2 => Ok(Vec::new()),
         n => {
-            // Some versions print the JSON and still return non-zero; trust the JSON first.
             if let Ok(v) = parse::parse_fwupd(&out.stdout) {
                 if !v.is_empty() {
                     return Ok(v);
@@ -114,7 +98,6 @@ fn scan_ubuntu_drivers(ctx: &Ctx) -> Result<Vec<DriverEntry>> {
     }
     let mut v = Vec::new();
     for d in parse::parse_ubuntu_devices(&out.stdout) {
-        // A recommended driver that is already installed needs no action.
         let installed = has(ctx, "dpkg-query")
             && ctx
                 .runner
@@ -183,13 +166,12 @@ fn scan_macos(ctx: &Ctx) -> Result<Vec<DriverEntry>> {
             let mut e = DriverEntry::new(DSource::Macos, &u.label, &u.title, "Firmware update");
             e.new_version = (!u.version.is_empty()).then(|| u.version.clone());
             e.vendor = Some("Apple".into());
-            e.reboot_required = Some(true); // firmware updates always restart the Mac
+            e.reboot_required = Some(true);
             e
         })
         .collect())
 }
 
-/// All driver / firmware updates available on this machine.
 pub fn collect(ctx: &Ctx, job: &Job) -> Result<Vec<DriverEntry>> {
     let mut all: Vec<DriverEntry> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
@@ -248,8 +230,6 @@ fn scan_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
     Ok(serde_json::to_value(collect(ctx, job)?)?)
 }
 
-// ---------------------------------------------------------------- backup
-
 fn require_windows_backup(ctx: &Ctx) -> Result<()> {
     if ctx.env.os != Os::Windows {
         return Err(ApiError::unsupported(
@@ -259,7 +239,6 @@ fn require_windows_backup(ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
-/// `pnputil /export-driver * <dir>` (elevated). Returns the backup folder.
 pub fn backup_drivers(ctx: &Ctx, job: &Job) -> Result<(std::path::PathBuf, CmdOutput)> {
     let dir = ctx
         .env
@@ -284,8 +263,6 @@ fn backup_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
         "message": if ok { format!("Drivers exported to {}", dir.display()) } else { format!("Driver export failed (exit code {}): {}", out.status, summarize(&out)) },
     }))
 }
-
-// ---------------------------------------------------------------- update
 
 fn label_ok(l: &str) -> bool {
     !l.is_empty() && l.len() <= 200 && !l.starts_with('-') && !l.chars().any(char::is_control)
@@ -452,7 +429,6 @@ fn update_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     }
     let mut backup_path: Option<String> = None;
     if ctx.env.os == Os::Windows && !chosen.is_empty() {
-        // Never touch drivers without a way back.
         let (dir, out) = backup_drivers(ctx, job)?;
         if !out.success() {
             return Err(ApiError::io(format!(

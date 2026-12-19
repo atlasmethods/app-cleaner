@@ -1,14 +1,4 @@
-//! Parallel directory walk: per-category totals, a folder tree with subtree sizes, and
-//! the biggest files (bounded) for paging.
-//!
-//! Rules of the walk:
-//! * symbolic links (and Windows junctions / reparse points) are never followed and
-//!   never counted;
-//! * a walk stays on the filesystem of the root it started from ([`same_filesystem`]);
-//! * `/proc`, `/sys`, `/dev` (and macOS equivalents) are skipped;
-//! * sizes are apparent sizes (`st_size`), not allocated blocks: a sparse file counts at
-//!   its full length;
-//! * a file with several hard links (Unix) is counted once, under the first name met.
+// Parallel directory walk: per-category totals, a folder tree with subtree sizes, and the biggest files (bounded) for paging.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashSet};
@@ -27,10 +17,7 @@ use crate::safety::io_message;
 use super::category::{classify, Category};
 use super::walk::{dev_of, identity_from_meta, mtime_secs, same_filesystem, FileId, SkipDirs};
 
-/// Largest number of files kept per scan (the biggest ones). Totals always cover all.
 pub const MAX_STORED_FILES: usize = 200_000;
-/// Largest number of folders with their own tree node. Deeper folders are folded into
-/// their nearest recorded ancestor.
 pub const MAX_DIR_NODES: usize = 1_000_000;
 pub const MAX_ERROR_SAMPLES: usize = 20;
 pub const NO_PARENT: u32 = u32::MAX;
@@ -45,10 +32,8 @@ pub struct Totals {
 pub struct FileEntry {
     pub path: Box<str>,
     pub bytes: u64,
-    /// Unix seconds.
     pub modified: i64,
     pub category: Category,
-    /// Index into [`ScanData::roots`].
     pub root: u16,
 }
 
@@ -76,13 +61,11 @@ pub struct DirNode {
     pub sub_bytes: u64,
 }
 
-/// Everything a finished scan keeps in memory.
 pub struct ScanData {
     pub id: String,
     pub roots: Vec<PathBuf>,
     pub root_nodes: Vec<u32>,
     pub nodes: Vec<DirNode>,
-    /// Biggest files first (bytes desc, then path).
     pub files: Vec<FileEntry>,
     pub totals: [Totals; 7],
     pub truncated: bool,
@@ -99,8 +82,6 @@ impl ScanData {
         self.totals.iter().map(|t| t.bytes).sum()
     }
 
-    /// The deepest recorded folder node on the way to `dir` (which must lie below one of
-    /// the roots), its root index, and whether every component was found.
     pub fn find_node(&self, dir: &Path) -> Option<(usize, u32, bool)> {
         for (ri, root) in self.roots.iter().enumerate() {
             let Ok(rel) = dir.strip_prefix(root) else {
@@ -128,7 +109,6 @@ impl ScanData {
         None
     }
 
-    /// Path of a node (root path plus the names down to it).
     pub fn node_path(&self, node: u32) -> PathBuf {
         let mut names = Vec::new();
         let mut cur = node;
@@ -148,7 +128,6 @@ impl ScanData {
         p
     }
 
-    /// Forget files that were deleted: fix category totals, folder sizes and the list.
     pub fn apply_removed(&mut self, removed: &HashSet<Box<str>>) {
         if removed.is_empty() {
             return;
@@ -186,7 +165,6 @@ impl ScanData {
 }
 
 pub struct ScanOptions {
-    /// Which categories to count (indexed by [`Category::index`]).
     pub cats: [bool; 7],
     pub max_files: usize,
 }
@@ -202,7 +180,6 @@ impl ScanOptions {
 
 struct State {
     nodes: Vec<DirNode>,
-    /// Min-heap on size: the smallest kept file is on top.
     heap: BinaryHeap<Reverse<FileEntry>>,
     totals: [Totals; 7],
     truncated: bool,
@@ -232,7 +209,6 @@ impl Shared<'_> {
         }
     }
 
-    /// At most one progress event per 100 ms across all threads.
     fn maybe_emit(&self) {
         let now = self.start.elapsed().as_millis() as u64;
         let last = self.last_emit_ms.load(AtomicOrdering::Relaxed);
@@ -333,7 +309,7 @@ fn walk_dir<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: Task) {
                 if idn.nlink > 1 {
                     let mut seen = sh.seen.lock().unwrap_or_else(|p| p.into_inner());
                     if !seen.insert(idn.id) {
-                        continue; // another name of a file already counted
+                        continue;
                     }
                 }
             }
@@ -400,7 +376,7 @@ fn walk_dir<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: Task) {
                     st.nodes[task.node as usize].children.push(id);
                     id
                 } else {
-                    task.node // folded into the nearest recorded ancestor
+                    task.node
                 }
             })
             .collect()
@@ -417,7 +393,6 @@ fn walk_dir<'s>(scope: &rayon::Scope<'s>, sh: &'s Shared<'s>, task: Task) {
     }
 }
 
-/// Walk `roots` (absolute, existing directories, none inside another).
 pub fn run_scan(
     ctx: &Ctx,
     id: String,
@@ -494,8 +469,6 @@ pub fn run_scan(
         n.sub_files = n.own_files;
         n.sub_bytes = n.own_bytes;
     }
-    // Children always have a larger index than their parent, so one reverse pass
-    // completes every subtree.
     for i in (0..nodes.len()).rev() {
         let p = nodes[i].parent;
         if p != NO_PARENT {

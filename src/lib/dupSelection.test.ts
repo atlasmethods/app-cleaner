@@ -1,3 +1,4 @@
+// Tests for duplicate selection rules.
 import { describe, expect, it } from 'vitest';
 import type { DupGroup } from '../api/duplicates';
 import {
@@ -33,7 +34,6 @@ describe('duplicate selection rules', () => {
     sel = toggleFile(G0, sel, '/b/1');
     expect([...sel].sort()).toEqual(['/a/1', '/b/1']);
     expect(canSelect(G0, sel, '/c/1')).toBe(false);
-    // the click is refused: the very same contents come back
     const again = toggleFile(G0, sel, '/c/1');
     expect([...again].sort()).toEqual(['/a/1', '/b/1']);
     expect(blockedGroups(GROUPS, again)).toEqual([]);
@@ -80,7 +80,7 @@ describe('duplicate selection rules', () => {
       bytes: 0,
       groups: [
         { groupId: 'g0', selected: ['/a/1', '/b/1', '/gone'] },
-        { groupId: 'g1', selected: ['/a/2', '/b/2'] }, // would select all: dropped
+        { groupId: 'g1', selected: ['/a/2', '/b/2'] },
         { groupId: 'g9', selected: ['/x'] },
       ],
     });

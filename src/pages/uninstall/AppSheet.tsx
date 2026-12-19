@@ -1,3 +1,4 @@
+// App sheet for the uninstall page.
 import { useState } from 'react';
 import { PackageX, Pencil, Trash2, Wrench, XCircle } from 'lucide-react';
 import type { AppEntry } from '../../api/uninstall';
@@ -17,7 +18,6 @@ interface Props {
 const btn =
   'flex h-11 w-full items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 text-left text-sm font-medium';
 
-/** Row menu: only the actions that exist for this entry are shown. */
 export function AppSheet({ app, onClose, onUninstall, onRepair, onRename, onRemoveEntry }: Props) {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState('');

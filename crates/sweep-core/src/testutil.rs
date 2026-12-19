@@ -1,8 +1,4 @@
-//! Fixture builder shared by unit tests, the CLI tests and the end-to-end sandbox.
-//!
-//! Everything is created under one base directory using [`Env::for_test`]'s layout
-//! (`home/`, `root/`, `data/`), for the *current* operating system's paths. Browser
-//! databases are real SQLite files with a realistic subset of the browsers' schemas.
+// Fixture builder shared by unit tests, the CLI tests and the end-to-end sandbox.
 
 use filetime::FileTime;
 use rusqlite::Connection;
@@ -14,7 +10,6 @@ use std::time::{Duration, SystemTime};
 
 use crate::ctx::{Env, Os};
 
-/// Chromium-family browsers the fixture knows how to lay out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chromium {
     Chrome,
@@ -25,7 +20,6 @@ pub enum Chromium {
 }
 
 impl Chromium {
-    /// Rule-id prefix (`chrome`, `edge`, ...).
     pub fn key(self) -> &'static str {
         match self {
             Chromium::Chrome => "chrome",
@@ -36,7 +30,6 @@ impl Chromium {
         }
     }
 
-    /// Directory below the config / cache / local-appdata root.
     fn rel(self, os: Os) -> &'static str {
         match (os, self) {
             (Os::Linux, Chromium::Chrome) => "google-chrome",
@@ -58,24 +51,18 @@ impl Chromium {
     }
 }
 
-/// Where one Chromium profile lives.
 #[derive(Debug, Clone)]
 pub struct ChromiumProfile {
-    /// Profile data (History, Cookies, ...).
     pub data: PathBuf,
-    /// Cache directories' parent (same as `data` on Windows).
     pub cache: PathBuf,
 }
 
-/// Where one Firefox profile lives.
 #[derive(Debug, Clone)]
 pub struct FirefoxProfile {
     pub data: PathBuf,
-    /// `cache2` parent.
     pub cache: PathBuf,
 }
 
-/// Deterministic non-trivial content of `size` bytes.
 pub fn blob(size: usize) -> Vec<u8> {
     (0..size).map(|i| (i % 251) as u8 ^ 0x5A).collect()
 }
@@ -85,7 +72,6 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    /// Create the base directories under `base`.
     pub fn new(base: &Path) -> Self {
         let env = Env::for_test(base);
         for d in [
@@ -103,9 +89,6 @@ impl Fixture {
         Fixture { env }
     }
 
-    // ------------------------------------------------------------ primitives
-
-    /// Write `size` bytes at `path` (parents created). Returns the path.
     pub fn file(&self, path: impl AsRef<Path>, size: usize) -> PathBuf {
         let p = path.as_ref().to_path_buf();
         fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
@@ -113,7 +96,6 @@ impl Fixture {
         p
     }
 
-    /// Like [`Fixture::file`] with the modification time set `age_hours` in the past.
     pub fn aged_file(&self, path: impl AsRef<Path>, size: usize, age_hours: u64) -> PathBuf {
         let p = self.file(path, size);
         set_age_hours(&p, age_hours);
@@ -126,7 +108,6 @@ impl Fixture {
         p
     }
 
-    /// Create an SQLite database with `schema_and_data` executed as a batch.
     pub fn sqlite(&self, path: impl AsRef<Path>, schema_and_data: &str) -> PathBuf {
         let p = path.as_ref().to_path_buf();
         fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
@@ -135,8 +116,6 @@ impl Fixture {
         c.execute_batch(schema_and_data).expect("populate sqlite");
         p
     }
-
-    // ------------------------------------------------------------ Chromium
 
     pub fn chromium_profile(&self, b: Chromium, profile: &str) -> ChromiumProfile {
         let e = &self.env;
@@ -160,19 +139,13 @@ impl Fixture {
         }
     }
 
-    /// A Chromium profile with cache, history, downloads, cookies, session, form data
-    /// and saved logins. Cache content: `Cache` 60 KiB + `Code Cache` 25 KiB +
-    /// `GPUCache` 15 KiB = exactly 100 KiB (`cache_bytes()`), plus a 4 KiB
-    /// `Cache/Cache_Data/keepme.bin` that tests use for exclusions.
     pub fn populate_chromium(&self, b: Chromium, profile: &str) -> ChromiumProfile {
         let p = self.chromium_profile(b, profile);
-        // cache
         self.file(p.cache.join("Cache/Cache_Data/data_0"), 40 * 1024);
         self.file(p.cache.join("Cache/Cache_Data/data_1"), 20 * 1024);
         self.file(p.cache.join("Cache/Cache_Data/keepme.bin"), 4096);
         self.file(p.cache.join("Code Cache/js/index"), 25 * 1024);
         self.file(p.cache.join("GPUCache/data_0"), 15 * 1024);
-        // History with real table shapes
         self.sqlite(
             p.data.join("History"),
             "CREATE TABLE urls(id INTEGER PRIMARY KEY AUTOINCREMENT, url LONGVARCHAR, title LONGVARCHAR,
@@ -204,7 +177,6 @@ impl Fixture {
                 (2,'g-2','/dl/b.pdf','/dl/b.pdf',2,50,50,1,'https://example.org/','application/pdf');
              INSERT INTO downloads_url_chains VALUES (1,0,'https://example.org/a.zip'),(2,0,'https://example.org/b.pdf');",
         );
-        // cookies: 3 for google (host, dotted, subdomain), a lookalike, a tracker
         self.sqlite(
             p.data.join("Network/Cookies"),
             "CREATE TABLE cookies(creation_utc INTEGER NOT NULL, host_key TEXT NOT NULL, name TEXT NOT NULL,
@@ -214,7 +186,6 @@ impl Fixture {
                 (5,'.tracker.example','uid','e','/',0,0),(6,'.tracker.example','uid2','f','/',0,0),
                 (7,'.github.com','_gh_sess','g','/',0,1);",
         );
-        // autofill + a table that must survive
         self.sqlite(
             p.data.join("Web Data"),
             "CREATE TABLE autofill(name VARCHAR NOT NULL, value VARCHAR NOT NULL, value_lower VARCHAR NOT NULL,
@@ -223,7 +194,6 @@ impl Fixture {
              INSERT INTO autofill VALUES ('email','me@example.org','me@example.org',1,1,3),('city','Oslo','oslo',1,1,1);
              INSERT INTO autofill_profiles VALUES ('p-1','Ada','1 Main St');",
         );
-        // saved passwords
         self.sqlite(
             p.data.join("Login Data"),
             "CREATE TABLE logins(origin_url VARCHAR NOT NULL, username_value VARCHAR, password_value BLOB,
@@ -233,24 +203,18 @@ impl Fixture {
                 ('https://example.org/','ada',x'0102'),('https://github.com/','ada',x'0304');
              INSERT INTO stats VALUES ('example.org','ada',1);",
         );
-        // session
         self.file(p.data.join("Sessions/Session_13300000000"), 2048);
         self.file(p.data.join("Sessions/Tabs_13300000000"), 1024);
         self.file(p.data.join("Current Session"), 512);
-        // something in the profile that must never be touched
         self.file(p.data.join("Bookmarks"), 300);
         self.file(p.data.join("Preferences"), 400);
         p
     }
 
-    /// Total bytes of the cache files `populate_chromium` creates (excluding keepme.bin).
     pub fn chromium_cache_bytes() -> u64 {
         100 * 1024
     }
 
-    // ------------------------------------------------------------ Firefox
-
-    /// Profile directories for the current OS, named like a real default profile.
     pub fn firefox_profile(&self, id: &str) -> FirefoxProfile {
         let e = &self.env;
         match e.os {
@@ -269,7 +233,6 @@ impl Fixture {
         }
     }
 
-    /// `profiles.ini` location for the current OS.
     pub fn firefox_ini_path(&self) -> PathBuf {
         let e = &self.env;
         match e.os {
@@ -279,11 +242,8 @@ impl Fixture {
         }
     }
 
-    /// A Firefox profile with cache (2 files, 30 KiB total), places (history +
-    /// bookmarks + downloads), cookies, session, form history and logins.
     pub fn populate_firefox(&self, id: &str) -> FirefoxProfile {
         let p = self.firefox_profile(id);
-        // profiles.ini so discovery through the ini works too
         let rel = match self.env.os {
             Os::Linux => id.to_string(),
             _ => format!("Profiles/{id}"),
@@ -350,9 +310,6 @@ impl Fixture {
         p
     }
 
-    // ------------------------------------------------------------ Linux system
-
-    /// Files for the Linux system rules. Ages are relative to "now".
     pub fn populate_linux_system(&self) -> LinuxSystem {
         let e = &self.env;
         let tmp = e.temp_dir.clone();
@@ -383,16 +340,11 @@ impl Fixture {
             log_old: self.file(e.sys_path("/var/log/auth.log.old"), 800),
             crash: self.file(e.sys_path("/var/crash/_usr_bin_foo.1000.crash"), 5000),
         };
-        // A directory's mtime changes when entries are added; age the ones that only
-        // hold old files so "empty directory removal respects age" is realistic.
         set_age_hours(&tmp.join("build/cache"), 72);
         set_age_hours(&tmp.join("build"), 72);
         s
     }
 
-    // ------------------------------------------------------------ everything
-
-    /// A "typical machine" for the current OS used by the end-to-end sandbox.
     pub fn populate_typical(&self) {
         self.populate_chromium(Chromium::Chrome, "Default");
         self.populate_chromium(Chromium::Chrome, "Profile 1");
@@ -407,7 +359,6 @@ impl Fixture {
     }
 }
 
-/// Paths created by [`Fixture::populate_linux_system`].
 #[derive(Debug, Clone)]
 pub struct LinuxSystem {
     pub old_tmp: PathBuf,
@@ -431,7 +382,6 @@ pub struct LinuxSystem {
     pub crash: PathBuf,
 }
 
-/// Run a single-value integer query against a database file (test assertions).
 pub fn query_i64(db: &Path, sql: &str) -> i64 {
     Connection::open(db)
         .expect("open db")
@@ -439,14 +389,12 @@ pub fn query_i64(db: &Path, sql: &str) -> i64 {
         .expect("query")
 }
 
-/// Set a file's (or symlink target's) mtime/atime to `hours` ago.
 pub fn set_age_hours(path: &Path, hours: u64) {
     let t = SystemTime::now() - Duration::from_secs(hours * 3600);
     let ft = FileTime::from_system_time(t);
     filetime::set_symlink_file_times(path, ft, ft).expect("set file times");
 }
 
-/// Set a file's modification and access times independently (`hours` ago each).
 pub fn set_mtime_atime_hours(path: &Path, mtime_hours: u64, atime_hours: u64) {
     let ago =
         |h: u64| FileTime::from_system_time(SystemTime::now() - Duration::from_secs(h * 3600));
@@ -454,7 +402,6 @@ pub fn set_mtime_atime_hours(path: &Path, mtime_hours: u64, atime_hours: u64) {
         .expect("set file times");
 }
 
-/// Remove everything below `dir` (but keep `dir`).
 pub fn clear_dir(dir: &Path) {
     if let Ok(rd) = fs::read_dir(dir) {
         for e in rd.flatten() {
@@ -468,11 +415,6 @@ pub fn clear_dir(dir: &Path) {
     }
 }
 
-// ---------------------------------------------------------------- snapshots
-
-/// Read a file without touching its access time where the OS allows it: the cleaner treats a
-/// recently read file as in use, so a test that snapshots the tree must not make every file
-/// look freshly read.
 fn read_no_atime(path: &Path) -> Vec<u8> {
     use std::io::Read;
     #[cfg(target_os = "linux")]
@@ -493,8 +435,6 @@ fn read_no_atime(path: &Path) -> Vec<u8> {
     buf
 }
 
-/// One line per entry under `root`: type, size, content hash, mtime. Symlinks are not
-/// followed. Two snapshots are equal iff the tree is byte-for-byte unchanged.
 pub fn tree_snapshot(root: &Path) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for e in walkdir::WalkDir::new(root)

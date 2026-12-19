@@ -1,3 +1,4 @@
+// Tests for UninstallPage.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -162,16 +163,14 @@ describe('uninstall flow', () => {
     await user.click(await screen.findByTestId('app-row-dpkg:gimp'));
     await user.click(screen.getByTestId('app-action-uninstall'));
     expect(screen.getByTestId('confirm-sheet')).toHaveTextContent('Uninstall gimp?');
-    expect(api.current.paramsOf('uninstall.run')).toHaveLength(0); // nothing ran yet
+    expect(api.current.paramsOf('uninstall.run')).toHaveLength(0);
     await user.click(screen.getByTestId('confirm-sheet-confirm'));
     await waitFor(() => expect(api.current.paramsOf('uninstall.run')).toEqual([{ id: 'dpkg:gimp' }]));
     expect(await screen.findByTestId('uninstall-note')).toHaveTextContent('gimp: apt-get remove finished.');
-    // list reloaded without gimp
     await waitFor(() => expect(rowNames()).not.toContain('gimp'));
     const card = await screen.findByTestId('leftovers-card');
     expect(card).toHaveTextContent('/home/u/.config/gimp');
     expect(card).toHaveTextContent('Remove (6.0 KB)');
-    // untick the cache dir, then remove
     await user.click(screen.getByTestId('leftover-check-1'));
     expect(screen.getByTestId('btn-remove-leftovers')).toHaveTextContent('Remove (4.0 KB)');
     await user.click(screen.getByTestId('btn-remove-leftovers'));

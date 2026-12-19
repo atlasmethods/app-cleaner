@@ -1,3 +1,4 @@
+// Folders view for the disk page.
 import { ChevronRight, Files } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { TreeNode } from '../../api/disk_analyzer';
@@ -9,15 +10,12 @@ import { useCall } from '../../hooks/useCall';
 interface Props {
   scanId: string;
   roots: string[];
-  /** Bump to reload the current folder (after a delete). */
   version: number;
   onShowFiles: (folder: string) => void;
 }
 
-/** Breadcrumb + one horizontal bar per sub-folder, biggest first. */
 export function FoldersView({ scanId, roots, version, onShowFiles }: Props) {
   const tree = useCall<TreeNode, { scanId: string; path?: string }>('disk_analyzer.tree');
-  // `undefined` / `null` = the scan's top level.
   const [at, setAt] = useState<string | null | undefined>(undefined);
 
   const run = tree.run;

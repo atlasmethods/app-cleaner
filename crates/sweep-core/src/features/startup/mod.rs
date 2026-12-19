@@ -1,17 +1,4 @@
-//! Startup manager: list, enable, disable and remove startup items.
-//!
-//! Methods:
-//! - `startup.list`: every startup item of this system (autostart entries, services,
-//!   scheduled tasks, context-menu handlers, cron `@reboot` lines, launch agents, login items).
-//! - `startup.set_enabled { id, enabled }`: switch an item on or off. Items are looked up
-//!   again on the server: the client's id only *selects*, it never supplies a command or a
-//!   path. Critical items are refused.
-//! - `startup.remove { id }`: back the item up to `<data>/backups/startup-<ts>/` and delete
-//!   it; nothing is deleted when the backup cannot be written.
-//! - `startup.restore_backup { id }`: put a removed item back.
-//!
-//! Platform logic lives in [`linux`], [`windows`] and [`macos`]; the OS is taken from
-//! `ctx.env.os`, so every platform's parsing and commands are unit-tested on any host.
+// Startup manager: list, enable, disable and remove startup items.
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -41,7 +28,6 @@ use model::WinHive;
 pub use model::{Entry, Impact, Kind, Scope, StartupItem, Target, ToggleOpts};
 use windows::{RegData, StartupRegistry};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "startup.list",
     "startup.set_enabled",
@@ -56,15 +42,12 @@ pub fn register(r: &mut Registry) {
     r.add("startup.restore_backup", restore_handler);
 }
 
-// ---------------------------------------------------------------- registry access
-
 type RegHandle = Rc<dyn StartupRegistry>;
 
 thread_local! {
     static REG_OVERRIDE: RefCell<Option<RegHandle>> = const { RefCell::new(None) };
 }
 
-/// Run `f` with `reg` standing in for the Windows registry on this thread (tests only).
 #[cfg(test)]
 pub fn with_registry<T>(reg: impl StartupRegistry + 'static, f: impl FnOnce() -> T) -> T {
     struct Restore(Option<RegHandle>);
@@ -78,7 +61,6 @@ pub fn with_registry<T>(reg: impl StartupRegistry + 'static, f: impl FnOnce() ->
     f()
 }
 
-/// A registry with nothing in it: used where the real Windows registry does not exist.
 #[cfg_attr(windows, allow(dead_code))]
 struct NoRegistry;
 
@@ -111,16 +93,11 @@ fn registry_handle() -> RegHandle {
     }
 }
 
-// ---------------------------------------------------------------- collection
-
-/// Everything on this system, sorted by kind then name, with impact filled in from the
-/// running processes.
 pub fn collect(ctx: &Ctx, job: &Job) -> Result<Vec<Entry>> {
     let procs = ctx.procs.details();
     collect_with_procs(ctx, job, &procs)
 }
 
-/// [`collect`] with a process snapshot the caller already has.
 pub fn collect_with_procs(
     ctx: &Ctx,
     job: &Job,
@@ -162,7 +139,6 @@ pub fn collect_with_procs(
             all.extend(macos::collect_login_items(ctx));
         }
     }
-    // Ids are the only handle a client gets, so they must be unique.
     let mut seen = std::collections::HashSet::new();
     all.retain(|e| seen.insert(e.item.id.clone()));
 
@@ -190,7 +166,6 @@ fn kind_order(k: Kind) -> u8 {
     }
 }
 
-/// Does changing this item need administrator rights?
 pub fn needs_admin(t: &Target) -> bool {
     match t {
         Target::Systemd { user, .. } => !user,
@@ -202,8 +177,6 @@ pub fn needs_admin(t: &Target) -> bool {
         _ => false,
     }
 }
-
-// ---------------------------------------------------------------- params
 
 #[derive(Deserialize)]
 struct IdParams {
@@ -223,9 +196,6 @@ fn find<'a>(entries: &'a [Entry], id: &str) -> Result<&'a Entry> {
         .ok_or_else(|| ApiError::not_found("that startup item no longer exists"))
 }
 
-// ---------------------------------------------------------------- set_enabled
-
-/// Switch `e` on or off. Refuses critical items.
 pub fn apply_enabled(ctx: &Ctx, e: &Entry, enabled: bool, opts: ToggleOpts) -> Result<()> {
     if e.item.critical {
         return Err(ApiError::permission_denied(format!(
@@ -256,7 +226,6 @@ pub fn apply_enabled(ctx: &Ctx, e: &Entry, enabled: bool, opts: ToggleOpts) -> R
             linux::install_crontab(ctx, &new)
         }
         Target::WinContext { .. } => {
-            // A backup of the handlers key first, as for every registry edit.
             let mut b = Backup::create(
                 ctx,
                 "startup",
@@ -288,7 +257,6 @@ fn on_off(enabled: bool) -> &'static str {
     }
 }
 
-/// Look `id` up again, change it, and return the item as it is afterwards.
 pub fn set_enabled_by_id(
     ctx: &Ctx,
     job: &Job,
@@ -313,12 +281,9 @@ fn list_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
 
 fn set_enabled_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     let p: SetParams = serde_json::from_value(params)?;
-    // A macOS agent that is switched off from the UI is also stopped for this session.
     let item = set_enabled_by_id(ctx, job, &p.id, p.enabled, ToggleOpts { stop_now: true })?;
     Ok(json!({ "ok": true, "item": item }))
 }
-
-// ---------------------------------------------------------------- backup + remove
 
 fn reg_export(ctx: &Ctx, b: &mut Backup, hive: WinHive, key: &str) -> Result<()> {
     let full = format!(r"{}\{}", hive.name(), key);
@@ -341,7 +306,6 @@ fn reg_export(ctx: &Ctx, b: &mut Backup, hive: WinHive, key: &str) -> Result<()>
     Ok(())
 }
 
-/// Save everything needed to put `e` back. Any failure aborts the operation.
 fn stage_backup(ctx: &Ctx, e: &Entry, b: &mut Backup) -> Result<()> {
     match &e.target {
         Target::Xdg { user_path, .. } => {
@@ -406,8 +370,6 @@ fn stage_backup(ctx: &Ctx, e: &Entry, b: &mut Backup) -> Result<()> {
     Ok(())
 }
 
-/// Back `e` up and delete it. The backup is committed (manifest written) before anything is
-/// deleted, and a failing backup stops everything.
 pub fn remove_entry(ctx: &Ctx, e: &Entry) -> Result<Committed> {
     if e.item.critical {
         return Err(ApiError::permission_denied(format!(
@@ -475,7 +437,6 @@ fn delete_target(ctx: &Ctx, e: &Entry) -> Result<()> {
                     "Machine-wide launch items cannot be deleted; switch them off instead",
                 ));
             }
-            // Unload first so the job does not keep running from a file that is gone.
             let _ = ctx
                 .runner
                 .run("launchctl", &["bootout", &format!("{domain}/{label}")]);
@@ -504,9 +465,6 @@ fn remove_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     }))
 }
 
-// ---------------------------------------------------------------- restore
-
-/// Directories a restored file may be written into: the places startup files live.
 fn restore_dirs(ctx: &Ctx) -> Vec<PathBuf> {
     let mut v = vec![
         linux::user_autostart_dir(ctx),
@@ -533,8 +491,6 @@ fn restore_handler(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     restore_backup(ctx, &p.id)
 }
 
-/// Put a removed startup item back from `<data>/backups/<id>/`. The id and the manifest are
-/// validated here (shared by `startup.restore_backup` and `restore.restore`).
 pub fn restore_backup(ctx: &Ctx, id: &str) -> Result<Value> {
     let (dir, manifest) = read_manifest(ctx, "startup", id)?;
     let name = manifest

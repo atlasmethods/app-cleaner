@@ -1,6 +1,6 @@
+// Formatting helpers for sizes, durations, percentages, counts and dates.
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
 
-/** 1536 -> "1.5 KB" (binary units, shown with the usual short names). */
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
   let v = bytes;
@@ -12,7 +12,6 @@ export function formatBytes(bytes: number): string {
   return `${i === 0 ? v : v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${UNITS[i]}`;
 }
 
-/** 93784 -> "1d 2h 3m" */
 export function formatDuration(secs: number): string {
   if (!Number.isFinite(secs) || secs < 0) return '—';
   const d = Math.floor(secs / 86400);
@@ -27,7 +26,6 @@ export function percent(part: number, whole: number): number {
   return whole > 0 ? Math.min(100, Math.max(0, (part / whole) * 100)) : 0;
 }
 
-/** "3 files, 12 entries" (or the actions that ran when nothing was counted). */
 export function describeCounts(it: { files: number; rows: number; actions?: string[] }): string {
   const parts: string[] = [];
   if (it.files > 0) parts.push(`${it.files} ${it.files === 1 ? 'file' : 'files'}`);
@@ -36,7 +34,6 @@ export function describeCounts(it: { files: number; rows: number; actions?: stri
   return parts.join(', ');
 }
 
-/** Local, human readable time for an RFC 3339 string; falls back to the input. */
 export function formatWhen(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;

@@ -1,14 +1,12 @@
-//! API error type. Serializes as `{ "code": "...", "message": "..." }`.
+// API error type.
 
 use serde::{Deserialize, Serialize};
 
-/// Machine readable error category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ErrorCode {
     NotImplemented,
     InvalidParams,
     NotFound,
-    /// Feature is not available on this operating system.
     Unsupported,
     PermissionDenied,
     Cancelled,

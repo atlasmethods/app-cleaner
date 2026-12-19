@@ -1,3 +1,4 @@
+// Language section of the Settings page.
 import { Card } from '../../components/Card';
 import { LANGUAGES, setLanguage, t } from '../../i18n';
 import type { SectionProps } from './types';

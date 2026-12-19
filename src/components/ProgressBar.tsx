@@ -1,8 +1,7 @@
+// Progress bar component.
 interface Props {
-  /** 0..100 */
   value: number;
   label?: string;
-  /** Turns the bar red/amber as it fills (disk / memory usage). */
   tone?: 'accent' | 'usage';
 }
 

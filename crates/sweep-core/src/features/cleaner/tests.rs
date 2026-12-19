@@ -1,4 +1,4 @@
-//! Behavioural tests of the cleaner against realistic fixture trees.
+// Behavioural tests of the cleaner against realistic fixture trees.
 
 use super::*;
 use crate::api::dispatch;
@@ -90,8 +90,6 @@ fn all_rule_ids(b: &Bed) -> Vec<String> {
         .collect()
 }
 
-// ------------------------------------------------------------------ analysis
-
 #[test]
 fn analyze_never_modifies_anything() {
     let b = bed();
@@ -126,7 +124,6 @@ fn analyze_reports_chrome_cache_size_exactly() {
     assert!(it.sample_paths.len() == 5);
     assert!(!it.app_running);
     assert!(it.errors.is_empty(), "{:?}", it.errors);
-    // a browser that is not installed reports nothing
     let e = b.item("edge.cache");
     assert_eq!((e.files, e.bytes, e.rows), (0, 0, 0));
 }
@@ -146,7 +143,6 @@ fn unknown_rule_id_and_client_paths_are_rejected() {
         .unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidParams, "{m}");
     }
-    // rules of another OS are not selectable
     let other = if cfg!(windows) {
         "linux.temp"
     } else {
@@ -164,8 +160,6 @@ fn analyze_cancellation_returns_cancelled() {
     let e = analyze(&b.ctx, None, &job).unwrap_err();
     assert_eq!(e.code, ErrorCode::Cancelled);
 }
-
-// ------------------------------------------------------------------ clean == analyze
 
 #[test]
 fn clean_removes_exactly_what_analyze_reported() {
@@ -216,13 +210,10 @@ fn clean_removes_exactly_what_analyze_reported() {
     assert_eq!(cleaned.total_rows, report.total_rows);
     assert!(report.total_files > 10);
 
-    // Every file the analysis named is gone...
     let base = b.base().to_string_lossy().into_owned();
     for p in &expected_removed {
         assert!(!Path::new(p).exists(), "{p} should be gone");
     }
-    // ...and every other *file* is byte-for-byte unchanged (databases are edited in
-    // place, so only their rows change - checked in the dedicated tests below).
     for (rel, desc) in &before {
         let full = format!("{base}/{rel}");
         if expected_removed.contains(&full) || !desc.starts_with("file") {
@@ -233,14 +224,12 @@ fn clean_removes_exactly_what_analyze_reported() {
         }
         assert_eq!(after.get(rel), Some(desc), "{rel} must be untouched");
     }
-    // Sensitive neighbours are intact.
     assert!(b.fx.env.home.join("Documents/thesis.docx").exists());
     let chrome = b.fx.chromium_profile(Chromium::Chrome, "Default");
     assert!(chrome.data.join("Bookmarks").exists());
     assert!(chrome.data.join("Preferences").exists());
     assert!(chrome.data.join("Network/Cookies").exists());
     assert!(chrome.data.join("Login Data").exists());
-    // History was recorded.
     assert_eq!(history::list(&b.ctx, None).len(), 1);
 }
 
@@ -260,8 +249,6 @@ fn second_clean_finds_nothing_left_of_the_same_rules() {
     assert_eq!(again.total_rows, 0);
 }
 
-// ------------------------------------------------------------------ browsers
-
 #[test]
 fn firefox_bookmarks_survive_history_cleaning() {
     let b = bed();
@@ -270,10 +257,9 @@ fn firefox_bookmarks_survive_history_cleaning() {
     let r = b.clean(&["firefox.history"]);
     let rc = b.result(&r, "firefox.history");
     assert_eq!(rc.skipped, None, "{:?}", rc.failed);
-    assert_eq!(rc.removed_rows, 4); // moz_historyvisits rows
+    assert_eq!(rc.removed_rows, 4);
     assert_eq!(q1(&places, "SELECT COUNT(*) FROM moz_historyvisits"), 0);
     assert_eq!(q1(&places, "SELECT COUNT(*) FROM moz_inputhistory"), 0);
-    // bookmark + the page it points to survive; unreferenced pages are gone
     assert_eq!(q1(&places, "SELECT COUNT(*) FROM moz_bookmarks"), 2);
     assert_eq!(
         q1(
@@ -287,9 +273,7 @@ fn firefox_bookmarks_survive_history_cleaning() {
         q1(&places, "SELECT visit_count FROM moz_places WHERE id=3"),
         0
     );
-    // orphaned origins were pruned, the bookmarked one stays
     assert_eq!(q1(&places, "SELECT COUNT(*) FROM moz_origins"), 1);
-    // download history and bookmark notes are separate rules/data and are untouched
     assert_eq!(q1(&places, "SELECT COUNT(*) FROM moz_annos"), 3);
     let ic: String = Connection::open(&places)
         .unwrap()
@@ -430,7 +414,6 @@ fn several_chromium_profiles_and_browsers_are_all_cleaned() {
     assert_eq!(h.rows, 2 * 7);
     b.clean(&["chrome.cache", "chrome.history"]);
     assert_eq!(b.item("chrome.cache").files, 0);
-    // Brave was not selected: untouched
     assert_eq!(b.item("brave.cache").files, 5);
 }
 
@@ -438,7 +421,6 @@ fn several_chromium_profiles_and_browsers_are_all_cleaned() {
 fn firefox_profile_from_profiles_ini_outside_the_default_folder() {
     let b = bed();
     b.fx.populate_firefox("abcd.default-release");
-    // a second profile in a custom location, only known through profiles.ini
     let custom = b.fx.env.home.join("ff-custom");
     let places = b.fx.sqlite(
         custom.join("places.sqlite"),
@@ -457,8 +439,6 @@ fn firefox_profile_from_profiles_ini_outside_the_default_folder() {
     assert_eq!(q1(&places, "SELECT COUNT(*) FROM moz_historyvisits"), 0);
 }
 
-// ------------------------------------------------------------------ cookies
-
 fn hosts(db: &Path, table: &str, col: &str) -> Vec<String> {
     let c = Connection::open(db).unwrap();
     let mut s = c
@@ -476,8 +456,8 @@ fn keep_list_cookies_survive_including_subdomains_but_not_lookalikes() {
     let c = b.fx.populate_chromium(Chromium::Chrome, "Default");
     let f = b.fx.populate_firefox("abcd.default-release");
     b.set(|s| s.cookie_keep = vec!["Google.com".into(), ".mozilla.org".into()]);
-    assert_eq!(b.item("chrome.cookies").rows, 4); // notgoogle, tracker x2, github
-    assert_eq!(b.item("firefox.cookies").rows, 3); // ads x2, notmozilla
+    assert_eq!(b.item("chrome.cookies").rows, 4);
+    assert_eq!(b.item("firefox.cookies").rows, 3);
     let r = b.clean(&["chrome.cookies", "firefox.cookies"]);
     assert_eq!(b.result(&r, "chrome.cookies").removed_rows, 4);
     assert_eq!(b.result(&r, "firefox.cookies").removed_rows, 3);
@@ -514,8 +494,6 @@ fn chromium_cookies_in_the_legacy_location_are_cleaned_too() {
     assert_eq!(b.result(&r, "chrome.cookies").removed_rows, 1);
     assert_eq!(hosts(&legacy, "cookies", "host_key"), vec!["keep.org"]);
 }
-
-// ------------------------------------------------------------------ symlinks
 
 #[cfg(unix)]
 mod symlinks {
@@ -557,7 +535,6 @@ mod symlinks {
         let p = b.fx.populate_chromium(Chromium::Chrome, "Default");
         let outside = b.fx.dir(b.fx.env.home.join("elsewhere"));
         b.fx.file(outside.join("important.dat"), 2000);
-        // replace "Code Cache" by a symlink to an outside directory
         fs::remove_dir_all(p.cache.join("Code Cache")).unwrap();
         symlink(&outside, p.cache.join("Code Cache")).unwrap();
 
@@ -586,7 +563,6 @@ mod symlinks {
         let root = b.fx.chromium_profile(Chromium::Chrome, "Default").cache;
         b.fx.dir(root.parent().unwrap());
         symlink(&outside, root.parent().unwrap().join("Profile 9")).unwrap();
-        // Windows/mac keep cache next to data; the glob only follows real directories
         assert_eq!(b.item("chrome.cache").files, 0);
         b.clean(&["chrome.cache"]);
         assert!(outside.join("Cache/data").exists());
@@ -629,15 +605,12 @@ mod symlinks {
 
 #[cfg(unix)]
 impl Fixture {
-    /// Copy a file into the home directory (test helper).
     fn home_copy(&self, from: &Path, name: &str) -> PathBuf {
         let to = self.env.home.join(name);
         fs::copy(from, &to).unwrap();
         to
     }
 }
-
-// ------------------------------------------------------------------ exclusions
 
 #[test]
 fn excluded_file_and_directory_survive_and_are_not_counted() {
@@ -729,8 +702,6 @@ fn invalid_exclusion_in_settings_aborts_cleaning_before_deleting_anything() {
     assert!(analyze(&b.ctx, None, &Job::detached()).is_err());
 }
 
-// ------------------------------------------------------------------ include entries
-
 #[test]
 fn include_entry_is_cleaned_with_its_mask_recursively() {
     let b = bed();
@@ -802,8 +773,6 @@ fn include_rule_only_exists_when_configured_and_is_in_the_custom_group() {
 
 #[test]
 fn include_of_a_protected_folder_cannot_delete_it() {
-    // The settings layer refuses the entry; if a hand-edited file slips one in, it is
-    // dropped on load. Either way nothing in ~/Documents is touched.
     let b = bed();
     let docs = b.fx.env.home.join("Documents");
     b.fx.file(docs.join("a.txt"), 10);
@@ -911,8 +880,6 @@ fn keep_base_false_removes_the_emptied_base_but_never_a_non_empty_one() {
     assert!(kept.join("x.txt").exists() && kept.exists());
 }
 
-// ------------------------------------------------------------------ temp files
-
 #[cfg(unix)]
 #[test]
 fn temp_files_respect_minimum_age_locks_and_skip_names() {
@@ -928,7 +895,6 @@ fn temp_files_respect_minimum_age_locks_and_skip_names() {
     assert!(sys.lock_file.exists(), "lock files survive");
     assert!(sys.x11_socket_dir_file.exists(), ".X11-unix survives");
     assert_eq!(rc.removed_files, 3);
-    // emptied directories are removed only when old enough; `build/cache` was old
     assert!(!b.fx.env.temp_dir.join("build").exists());
     assert!(b.fx.env.temp_dir.exists());
 }
@@ -967,7 +933,7 @@ fn new_empty_directories_in_temp_survive_but_old_ones_go() {
 #[test]
 fn files_owned_by_other_users_are_not_touched() {
     if unsafe { libc::geteuid() } != 0 {
-        return; // chown needs root
+        return;
     }
     let b = bed();
     let mine = b.fx.aged_file(b.fx.env.temp_dir.join("mine.tmp"), 10, 500);
@@ -981,16 +947,12 @@ fn files_owned_by_other_users_are_not_touched() {
     assert!(theirs.exists());
 }
 
-// ------------------------------------------------------------------ temp in-use guards
-
 #[cfg(unix)]
 mod temp_in_use {
     use super::*;
     use crate::fileuse::SystemFileUse;
     use crate::testutil::{set_age_hours, set_mtime_atime_hours};
 
-    /// Make every directory under (and including) `root` look `hours` old. Call after all
-    /// the files exist, because creating a file bumps its parent's mtime.
     fn age_dirs(root: &Path, hours: u64) {
         let mut stack = vec![root.to_path_buf()];
         let mut all = Vec::new();
@@ -1011,7 +973,6 @@ mod temp_in_use {
         b.fx.env.temp_dir.clone()
     }
 
-    /// Fake `/proc/<pid>` entries (under the fixture root) that make `target` look open.
     fn fake_proc_fd(b: &Bed, pid: u32, fd: &str, target: &Path) {
         let d = b.fx.env.sys_path(format!("/proc/{pid}/fd"));
         fs::create_dir_all(&d).unwrap();
@@ -1038,7 +999,6 @@ mod temp_in_use {
         b.ctx = b.ctx.clone().with_file_use(Arc::new(SystemFileUse {
             ignore_ctime: false,
         }));
-        // mtime/atime 100h ago, but the inode was changed just now (ctime cannot be faked).
         let f = b.fx.aged_file(tmp(&b).join("renamed.tmp"), 100, 100);
         let it = b.item("linux.temp");
         assert_eq!(it.files, 0);
@@ -1073,7 +1033,6 @@ mod temp_in_use {
         let t = tmp(&b);
         let old = b.fx.aged_file(t.join("work/deep/old.txt"), 100, 100);
         age_dirs(&t.join("work"), 100);
-        // something was just created/removed in a nested directory
         set_age_hours(&t.join("work/deep"), 1);
         assert_eq!(b.item("linux.temp").files, 0);
         b.clean(&["linux.temp"]);
@@ -1102,7 +1061,6 @@ mod temp_in_use {
         let t = tmp(&b);
         let a = b.fx.aged_file(t.join("a.tmp"), 10, 100);
         let c = b.fx.aged_file(t.join("b.dat"), 10, 100);
-        // a busy tree next to them does not protect loose files
         b.fx.aged_file(t.join("busy/x"), 10, 1);
         b.clean(&["linux.temp"]);
         assert!(!a.exists() && !c.exists());
@@ -1159,7 +1117,6 @@ mod temp_in_use {
     fn unreadable_or_absent_proc_does_not_block_cleaning() {
         let b = bed();
         let old = b.fx.aged_file(tmp(&b).join("x.tmp"), 10, 100);
-        // a pid directory without fd/maps (like another user's process) is ignored
         fs::create_dir_all(b.fx.env.sys_path("/proc/1")).unwrap();
         fs::write(b.fx.env.sys_path("/proc/stat"), "x").unwrap();
         b.clean(&["linux.temp"]);
@@ -1179,7 +1136,6 @@ mod temp_in_use {
         for d in ["held-tree", "idle-tree", "hot-tree"] {
             age_dirs(&t.join(d), 100);
         }
-        // `hot-tree/a/h.bin` is young, so its dirs are aged but the file stays young
         fake_proc_fd(&b, 9, "3", &held);
         let a = b.item("linux.temp");
         let rc = b.clean(&["linux.temp"]);
@@ -1202,8 +1158,6 @@ mod temp_in_use {
         assert!(hot.exists() && old.exists());
     }
 }
-
-// ------------------------------------------------------------------ linux system rules
 
 #[test]
 fn linux_trash_thumbnails_recent_apt_logs_crash() {
@@ -1243,7 +1197,6 @@ fn linux_trash_thumbnails_recent_apt_logs_crash() {
 #[test]
 fn clipboard_command_runs_only_when_the_program_exists() {
     let b = bed();
-    // nothing installed: nothing to do
     let it = b.item("linux.clipboard");
     assert!(it.actions.is_empty());
     let r = b.clean(&["linux.clipboard"]);
@@ -1282,8 +1235,6 @@ fn failing_command_is_reported_not_fatal() {
     assert_eq!(rc.failed[0].message, "Failed to flush: access denied");
 }
 
-// ------------------------------------------------------------------ in-use databases
-
 #[test]
 fn locked_database_is_skipped_as_in_use_without_corruption() {
     let b = bed();
@@ -1304,9 +1255,7 @@ fn locked_database_is_skipped_as_in_use_without_corruption() {
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
     assert_eq!(ic, "ok");
-    // not recorded as a run
     assert!(history::list(&b.ctx, None).is_empty());
-    // and works once the lock is gone
     let r = b.clean(&["chrome.history"]);
     assert_eq!(b.result(&r, "chrome.history").skipped, None);
 }
@@ -1327,8 +1276,6 @@ fn one_locked_profile_does_not_block_the_other() {
     holder.execute_batch("ROLLBACK").unwrap();
     assert_eq!(q1(&p1.data.join("History"), "SELECT COUNT(*) FROM urls"), 3);
 }
-
-// ------------------------------------------------------------------ running apps
 
 #[test]
 fn running_app_marks_analysis_and_skips_the_clean_when_asking_or_skipping() {
@@ -1371,8 +1318,6 @@ fn close_apps_always_closes_gracefully_then_cleans() {
     b.fx.populate_chromium(Chromium::Chrome, "Default");
     let procs = Arc::new(FakeProcesses::new(&["chrome", "chrome"], true));
     let ctx = Ctx::new(b.fx.env.clone(), Arc::new(b.mock.clone())).with_procs(procs.clone());
-    // terminate_closes only removes the process that received the request; the
-    // second "chrome" also gets a request because all matches are signalled.
     let r = run_clean(
         &ctx,
         Some(vec!["chrome.cache".into(), "chrome.history".into()]),
@@ -1455,8 +1400,6 @@ fn windows_close_uses_taskkill_without_force_and_macos_uses_osascript() {
     }
 }
 
-// ------------------------------------------------------------------ other operating systems (rule logic)
-
 #[test]
 fn windows_rules_resolve_localappdata_and_appdata() {
     let b = bed_for(Os::Windows);
@@ -1468,7 +1411,6 @@ fn windows_rules_resolve_localappdata_and_appdata() {
     b.fx.aged_file(b.fx.env.sys_path("/Windows/Temp/x.tmp"), 100, 500);
     let it = b.item("windows.temp");
     assert_eq!(it.files, 2);
-    // Recent documents live in %APPDATA%
     b.fx.file(
         b.fx.env.config_dir.join("Microsoft/Windows/Recent/doc.lnk"),
         10,
@@ -1516,7 +1458,6 @@ fn every_rule_runs_cleanly_on_an_empty_machine_for_each_os() {
             assert!(r.failed.is_empty(), "{os:?} {}: {:?}", r.rule_id, r.failed);
             assert_eq!(r.removed_files + r.removed_rows, 0);
         }
-        // No program is available in the mock, so no command may have run.
         assert!(b.mock.calls().is_empty(), "{os:?}: {:?}", b.mock.calls());
     }
 }
@@ -1556,7 +1497,6 @@ fn other_operating_systems_find_browser_data_in_their_own_layout() {
         assert_eq!(b.item("firefox.cache").files, 3, "{os:?}");
         assert_eq!(b.item("firefox.history").rows, 4, "{os:?}");
         assert_eq!(b.item("firefox.cookies").rows, 5, "{os:?}");
-        // and a clean really removes them there too
         let r = b.clean(&["chrome.cache", "firefox.cache", "edge.history"]);
         assert_eq!(b.result(&r, "chrome.cache").removed_files, 5, "{os:?}");
         assert_eq!(b.result(&r, "firefox.cache").removed_files, 3, "{os:?}");
@@ -1567,7 +1507,6 @@ fn other_operating_systems_find_browser_data_in_their_own_layout() {
 #[test]
 fn windows_recycle_bin_uses_powershell_via_the_runner() {
     let b = bed_for(Os::Windows);
-    // not installed: nothing runs, rule is unsupported
     let r = b.clean(&["windows.recyclebin"]);
     assert_eq!(
         b.result(&r, "windows.recyclebin").skipped,
@@ -1666,8 +1605,6 @@ fn macos_trash_and_logs() {
         .exists());
 }
 
-// ------------------------------------------------------------------ secure deletion
-
 #[cfg(unix)]
 #[test]
 fn secure_mode_overwrites_file_contents_before_unlinking() {
@@ -1676,8 +1613,6 @@ fn secure_mode_overwrites_file_contents_before_unlinking() {
         let b = bed();
         let p = b.fx.populate_chromium(Chromium::Chrome, "Default");
         let victim = p.cache.join("Cache/Cache_Data/data_0");
-        // An open handle keeps the inode alive after the unlink so we can see what the
-        // cleaner did to the data itself.
         let mut handle = fs::File::open(&victim).unwrap();
         let mut original = Vec::new();
         handle.read_to_end(&mut original).unwrap();
@@ -1725,8 +1660,6 @@ fn secure_mode_never_overwrites_files_that_have_other_hard_links() {
         "the other name keeps its data"
     );
 }
-
-// ------------------------------------------------------------------ history, listing, options
 
 #[test]
 fn history_is_appended_per_run_and_capped() {
@@ -1813,7 +1746,6 @@ fn list_rules_groups_by_category_and_reflects_selection() {
         .unwrap();
     assert!(!pw.enabled);
     assert!(pw.warning.is_some());
-    // linux only lists linux rules
     let all: Vec<&str> = listing
         .categories
         .iter()
@@ -1849,7 +1781,6 @@ fn default_selection_is_used_when_no_rule_ids_are_given() {
     let b = bed();
     b.fx.populate_chromium(Chromium::Chrome, "Default");
     let p = b.fx.chromium_profile(Chromium::Chrome, "Default");
-    // defaults: cache/history/downloads/cookies on, passwords/autofill/session off
     let rep = analyze(&b.ctx, None, &Job::detached()).unwrap();
     let ids: Vec<&str> = rep.items.iter().map(|i| i.rule_id.as_str()).collect();
     assert!(ids.contains(&"chrome.cache") && ids.contains(&"chrome.cookies"));
@@ -1861,7 +1792,6 @@ fn default_selection_is_used_when_no_rule_ids_are_given() {
         q1(&p.data.join("Login Data"), "SELECT COUNT(*) FROM logins"),
         2
     );
-    // Explicit selection in settings replaces the defaults.
     b.set(|s| s.selected_rules = Some(vec!["chrome.session".into()]));
     let rep = analyze(&b.ctx, None, &Job::detached()).unwrap();
     assert_eq!(rep.items.len(), 1);
@@ -1932,7 +1862,6 @@ fn clean_options_from_settings_maps_ask_to_skip_when_unattended() {
 
 #[test]
 fn env_paths_are_not_shared_between_beds() {
-    // Safety net for the whole suite: fixtures live only below their own temp dir.
     let b = bed();
     let e: &Env = &b.fx.env;
     for p in [

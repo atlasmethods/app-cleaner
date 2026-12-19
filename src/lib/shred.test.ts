@@ -1,3 +1,4 @@
+// Tests for the shred helpers.
 import { describe, expect, it } from 'vitest';
 import { isAbsolutePath, parsePaths, pathProblem, summarize } from './shred';
 

@@ -1,3 +1,4 @@
+// Root app component: routes and layout.
 import { useSyncExternalStore } from 'react';
 import { HashRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';

@@ -1,8 +1,4 @@
-/**
- * Config Issues (scan -> fix -> restore) on fixture files, and System Restore against fake
- * `timeshift` / `snapper` executables (the server's PATH contains nothing else). Runs at 380 and
- * 320 px.
- */
+// Config Issues (scan -> fix -> restore) on fixture files, and System Restore against fake
 import { test as base, expect, type Page } from '@playwright/test';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -124,7 +120,6 @@ test.describe('Config Issues', () => {
     await app.getByTestId('registry-fix').click();
     await expect(app.getByTestId('confirm-sheet')).toContainText('backup');
     await fits(app);
-    // nothing is touched before the confirmation
     expect(existsSync(f.launcher)).toBe(true);
     await app.getByTestId('confirm-sheet-confirm').click();
     await expect(app.getByTestId('registry-fix-summary')).toContainText('Fixed 3.');
@@ -132,12 +127,11 @@ test.describe('Config Issues', () => {
 
     expect(existsSync(f.launcher)).toBe(false);
     expect(existsSync(f.good)).toBe(true);
-    expect(existsSync(f.autostart)).toBe(true); // it was unticked
+    expect(existsSync(f.autostart)).toBe(true);
     expect(() => lstatSync(f.link)).toThrow();
     expect(readFileSync(f.mimeapps, 'utf8')).toBe(
       '# my associations\n[Default Applications]\ntext/plain=good.desktop;\n\n[Removed Associations]\ntext/x=vanished.desktop;\n',
     );
-    // the fixed items left the list, the unticked one stayed
     await expect(app.locator('[data-testid^="issue-check-"]')).toHaveCount(1);
 
     await app.getByTestId('registry-restore-backup').click();
@@ -149,7 +143,6 @@ test.describe('Config Issues', () => {
     expect(readlinkSync(f.link)).toBe('/opt/vanished/tool');
     await fits(app);
 
-    // a second scan finds all four problems again
     await app.getByTestId('registry-scan').click();
     await expect(app.locator('[data-testid^="issue-check-"]')).toHaveCount(4);
   });
@@ -179,7 +172,6 @@ test.describe('Config Issues', () => {
     await app.getByTestId('confirm-sheet-confirm').click();
     await expect(app.getByTestId('backups-empty')).toBeVisible();
     expect(existsSync(path.join(machine.dataDir, 'backups'))).toBe(true);
-    // the restored files are not touched by deleting the backup
     expect(existsSync(f.launcher)).toBe(true);
     await app.getByTestId('backups-back').click();
     await expect(app.getByTestId('registry-scan')).toBeVisible();
@@ -233,7 +225,6 @@ test.describe('System Restore', () => {
     await expect(app.getByTestId('restore-note')).toContainText('Restore point created.');
     expect(machine.log()).toContain('timeshift --create --comments E2E point --tags O --scripted');
     await expect(app.locator('[data-testid^="point-timeshift:"]')).toHaveCount(4);
-    // the former newest point is deletable now, the new one is protected
     const created = 'timeshift:2024-06-13_12-00-00';
     await expect(app.getByTestId(`point-newest-${created}`)).toBeVisible();
     await expect(app.getByTestId(`point-delete-${created}`)).toBeDisabled();
@@ -249,7 +240,6 @@ test.describe('System Restore', () => {
     expect(machine.log()).toContain('timeshift --delete --snapshot 2024-01-01_10-00-01 --yes --scripted');
     await fits(app);
 
-    // snapper: create and delete as well
     await app.getByTestId('point-delete-snapper:root:1').click();
     await app.getByTestId('confirm-sheet-confirm').click();
     await expect(app.getByTestId('point-snapper:root:1')).toHaveCount(0);
@@ -293,7 +283,6 @@ test.describe('System Restore', () => {
     expect(readFileSync(f.launcher, 'utf8')).toBe(BROKEN);
     expect(readFileSync(f.mimeapps, 'utf8')).toBe(MIME);
 
-    // delete it: a backup, unlike a system point, has no "newest" protection
     await app.locator('[data-testid^="point-delete-clearsweep:"]').first().click();
     await app.getByTestId('confirm-sheet-confirm').click();
     await expect(app.getByTestId('restore-backups')).toHaveCount(0);
@@ -311,7 +300,6 @@ test.describe('System Restore', () => {
 });
 
 test('Config Issues page keeps working when a symlink target is missing', async ({ app, machine }) => {
-  // a dangling link whose target lives on an unmounted drive is left alone
   mkdirSync(path.join(machine.home, '.local/bin'), { recursive: true });
   symlinkSync('/mnt/nas/tools/x', path.join(machine.home, '.local/bin/nas'));
   await openTool(app, 'registry');

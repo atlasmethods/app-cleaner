@@ -1,4 +1,4 @@
-//! Handler-level tests for the driver updater.
+// Handler-level tests for the driver updater.
 
 use serde_json::{json, Value};
 use std::fs;
@@ -40,8 +40,6 @@ fn all_methods_are_registered() {
         assert!(crate::api::registry().get(m).is_some(), "{m}");
     }
 }
-
-// ---------------------------------------------------------------- scan (Linux)
 
 #[test]
 fn scan_fwupd_success() {
@@ -100,7 +98,6 @@ fn scan_fwupd_real_failure_is_an_error() {
         "{}",
         e.message
     );
-    // garbage output with exit 0
     let (_d, c, m) = ctx_for(Os::Linux);
     m.on(
         "fwupdmgr",
@@ -135,7 +132,6 @@ fn scan_ubuntu_drivers_lists_only_uninstalled_recommended_drivers() {
     assert_eq!(v[0]["source"], "ubuntu-drivers");
     assert_eq!(v[0]["rebootRequired"], true);
 
-    // already installed -> nothing to do
     let (_d, c, m) = ctx_for(Os::Linux);
     m.on("ubuntu-drivers", &["devices"], CmdOutput::ok(UBUNTU));
     m.on(
@@ -180,8 +176,6 @@ fn scan_without_any_tool_is_unsupported() {
     );
 }
 
-// ---------------------------------------------------------------- scan (Windows, macOS)
-
 fn ps_script_of(call: &(String, Vec<String>)) -> String {
     let i = call.1.iter().position(|a| a == "-EncodedCommand").unwrap();
     powershell_decode(&call.1[i + 1]).unwrap()
@@ -216,14 +210,12 @@ fn scan_windows_runs_the_com_search_script() {
     assert_eq!(v[0]["deviceName"], "Intel(R) Wi-Fi 6 AX201");
     assert_eq!(v[0]["newVersion"], "22.1.0.4");
     assert_eq!(v[0]["source"], "windows-update");
-    // empty output = no drivers
     let (_d, c, m) = ctx_for(Os::Windows);
     m.on_any_args("powershell", CmdOutput::ok(""));
     assert_eq!(
         call(&c, "driver_updater.scan", Value::Null).unwrap(),
         json!([])
     );
-    // PowerShell error
     let (_d, c, m) = ctx_for(Os::Windows);
     m.on_any_args(
         "powershell",
@@ -247,7 +239,6 @@ fn scan_macos_only_reports_firmware_items() {
     assert_eq!(v[0]["id"], "macos:MacBookAirEFIUpdate-1.0");
     assert_eq!(v[0]["source"], "macos");
     assert_eq!(v[0]["rebootRequired"], true);
-    // no firmware updates -> empty list
     let (_d, c, m) = ctx_for(Os::MacOs);
     m.on(
         "softwareupdate",
@@ -261,8 +252,6 @@ fn scan_macos_only_reports_firmware_items() {
         json!([])
     );
 }
-
-// ---------------------------------------------------------------- backup
 
 #[test]
 fn backup_is_windows_only_and_runs_pnputil_elevated() {
@@ -288,7 +277,6 @@ fn backup_is_windows_only_and_runs_pnputil_elevated() {
     assert!(std::path::Path::new(&path).is_dir());
     assert_eq!(calls(&m), [format!("pnputil /export-driver * {path}")]);
 
-    // not elevated: goes through the runas wrapper
     let (_d, c, m) = ctx_for(Os::Windows);
     m.on_any_args("powershell", CmdOutput::ok("Total exported: 3\n"));
     let r = with_elevation(false, || call(&c, "driver_updater.backup", Value::Null)).unwrap();
@@ -300,8 +288,6 @@ fn backup_is_windows_only_and_runs_pnputil_elevated() {
     );
     assert!(script.contains("-Verb RunAs"));
 }
-
-// ---------------------------------------------------------------- update
 
 #[test]
 fn update_fwupd_command_line_elevation_and_reboot_flag() {
@@ -333,7 +319,6 @@ fn update_fwupd_command_line_elevation_and_reboot_flag() {
     assert_eq!(r["results"][0]["rebootRequired"], true);
     assert_eq!(r["results"][0]["ok"], true);
 
-    // elevated + failure
     let (_d, c, m) = ctx_for(Os::Linux);
     m.on(
         "fwupdmgr",
@@ -475,7 +460,6 @@ fn install_windows_script_embeds_only_validated_ids() {
     assert!(script.contains("CreateUpdateInstaller"));
 }
 
-/// Runner whose `powershell` answers differ per call (scan first, then install).
 struct Seq {
     powershell: std::sync::Mutex<std::collections::VecDeque<CmdOutput>>,
     log: std::sync::Mutex<Vec<String>>,
@@ -560,7 +544,6 @@ fn update_windows_aborts_when_the_backup_fails() {
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::Io);
     assert!(e.message.contains("nothing was updated"), "{}", e.message);
-    // only the scan and the backup ran; no install script
     assert_eq!(seq.log.lock().unwrap().len(), 2);
 }
 

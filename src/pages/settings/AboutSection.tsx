@@ -1,3 +1,4 @@
+// About section of the Settings page.
 import { FolderOpen } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import pkg from '../../../package.json';

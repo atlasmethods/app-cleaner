@@ -1,3 +1,4 @@
+// Tests for diskView.ts.
 import { describe, expect, it } from 'vitest';
 import type { CategoryTotals } from '../api/disk_analyzer';
 import { breadcrumbs, categoryBars, folderBars, percentOf, splitPath } from './diskView';

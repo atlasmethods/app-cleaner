@@ -1,3 +1,4 @@
+// End-to-end test fixtures: start the server, sandbox and API calls.
 import { test as base, expect, type Page } from '@playwright/test';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -8,18 +9,12 @@ const root = path.resolve(import.meta.dirname, '../..');
 const bin = path.join(root, 'target', 'debug', process.platform === 'win32' ? 'clearsweep.exe' : 'clearsweep');
 
 export interface ServerInfo {
-  /** Full launch URL including ?t=<token>. */
   url: string;
   origin: string;
   token: string;
-  /** Root of the throwaway machine the server runs against (home/, root/, data/). */
   dir: string;
 }
 
-/**
- * (Re)build the fake machine: wipes home/, root/ and data/ below `dir` and fills them with
- * browser profiles, caches, cookies and temp files. Needs `cargo build -p sweep-cli --features testutil`.
- */
 export function resetSandbox(dir: string): void {
   const r = spawnSync(bin, ['dev-fixture', dir], { encoding: 'utf8' });
   if (r.status !== 0) {
@@ -27,7 +22,6 @@ export function resetSandbox(dir: string): void {
   }
 }
 
-/** Call an API method straight over HTTP (NDJSON) and return the result value. */
 export async function callApi<T = unknown>(server: ServerInfo, method: string, params: unknown = {}): Promise<T> {
   const res = await fetch(`${server.origin}/api/call`, {
     method: 'POST',
@@ -43,13 +37,10 @@ export async function callApi<T = unknown>(server: ServerInfo, method: string, p
 export interface StartedServer {
   info: ServerInfo;
   stop: () => Promise<void>;
-  /** The server process (for tests that watch it exit). */
   child: ChildProcess;
 }
 
-/** Start a sandboxed `clearsweep ui`; `args` replaces the default `--no-exit-on-idle`. */
 export async function startServer(args: string[] = ['--no-exit-on-idle']): Promise<StartedServer> {
-  // Everything the app could touch lives in a throwaway directory.
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'clearsweep-e2e-'));
   const empty = path.join(tmp, 'empty-path');
   const dirs = {
@@ -64,8 +55,6 @@ export async function startServer(args: string[] = ['--no-exit-on-idle']): Promi
   for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true });
   mkdirSync(empty, { recursive: true });
   resetSandbox(tmp);
-  // The server sees no external programs (clipboard, DNS tools, ...) and a fixed process
-  // list, so a clean can never touch the developer's real desktop session.
   const sandboxEnv = { ...dirs, PATH: empty, CLEARSWEEP_FAKE_PROCESSES: '', CLEARSWEEP_TEST_IGNORE_CTIME: '1' };
 
   const child: ChildProcess = spawn(
@@ -109,7 +98,6 @@ export async function startServer(args: string[] = ['--no-exit-on-idle']): Promi
   return { info, stop, child };
 }
 
-/** Where things live inside the fake machine (Linux layout). */
 export interface Sandbox {
   dir: string;
   home: string;
@@ -118,16 +106,12 @@ export interface Sandbox {
 }
 
 interface TestOptions {
-  /** HTTP statuses (and the console line the browser logs for them) that a test expects. */
   allowHttpStatuses: number[];
 }
 
 interface TestFixtures {
-  /** The fake machine, freshly rebuilt for this test. */
   sandbox: Sandbox;
-  /** Page already opened on the app via the tokenised URL, with the tab bar rendered. */
   app: Page;
-  /** Fails the test if the page logged console errors or threw. */
   consoleErrors: string[];
 }
 
@@ -153,7 +137,6 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
   consoleErrors: [
     async ({ page, allowHttpStatuses }, use) => {
       const errors: string[] = [];
-      // 0 stands for "the connection itself failed" (net::ERR_*), used when a test stops the server.
       const allowed = (text: string) =>
         allowHttpStatuses.some((s) => text.includes(`status of ${s}`)) ||
         (allowHttpStatuses.includes(0) && text.includes('net::ERR_'));
@@ -182,9 +165,8 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
   },
 
   app: async ({ page, server, sandbox }, use) => {
-    void sandbox; // every test starts on a freshly built machine and default settings
+    void sandbox;
     await page.goto(server.url);
-    // The tab bar (compact) or the navigation rail (wide) both carry the tab test ids.
     await expect(page.getByTestId('tab-home')).toBeVisible();
     await use(page);
   },
@@ -192,7 +174,6 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
 
 export { expect };
 
-/** True when the document does not scroll horizontally. */
 export async function noHorizontalScroll(page: Page): Promise<{ scrollWidth: number; innerWidth: number }> {
   return page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,

@@ -1,5 +1,4 @@
-//! A scripted "operating system" for tests: `systemctl`, `crontab`, `schtasks`, `reg`,
-//! `launchctl` and `id` with just enough state to check what ClearSweep installed.
+// A scripted "operating system" for tests: `systemctl`, `crontab`, `schtasks`, `reg`,
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -11,12 +10,10 @@ use crate::runner::{CmdOutput, CommandRunner};
 #[derive(Default)]
 pub struct SysState {
     pub calls: Vec<Vec<String>>,
-    /// `None` = no crontab for the user.
     pub crontab: Option<String>,
     pub systemd_user: bool,
     pub present: HashSet<String>,
     pub uid: Option<String>,
-    /// `(command prefix, status, stderr)`: matching commands fail like that.
     pub fail: Vec<(String, i32, String)>,
 }
 
@@ -49,7 +46,6 @@ impl FakeSys {
     pub fn crontab(&self) -> Option<String> {
         self.state.lock().unwrap().crontab.clone()
     }
-    /// Every command run so far, as `program arg arg`.
     pub fn calls(&self) -> Vec<String> {
         self.state
             .lock()
@@ -59,7 +55,6 @@ impl FakeSys {
             .map(|c| c.join(" "))
             .collect()
     }
-    /// Calls to `program` only, without the program name.
     pub fn calls_of(&self, program: &str) -> Vec<String> {
         self.state
             .lock()

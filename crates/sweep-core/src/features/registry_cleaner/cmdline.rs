@@ -1,32 +1,11 @@
-//! Working out which file a registry value points at, and whether that file is really gone.
-//!
-//! False positives here would damage users' systems, so the contract is deliberately one-sided:
-//! [`Located::Missing`] is only returned when the target is unambiguous AND the probe said
-//! "not found" for every plausible spelling of it. Everything else is `Present` or `Unknown`
-//! and is never reported:
-//!
-//! * unresolved `%VARS%`, UNC paths, relative paths, wildcards, odd characters -> `Unknown`
-//! * bare program names (`notepad.exe`) are searched in the system directories and `PATH`; not
-//!   found there is still `Unknown`, because App Paths and per-user PATH entries exist
-//! * paths on removable / network drives, or on a volume that cannot be read -> `Unknown`
-//! * a path counts as present if it exists as written OR under WOW64 redirection
-//!   (`System32` <-> `SysWOW64`, `Program Files` <-> `Program Files (x86)`) OR with `.exe` added
-//!   (what `CreateProcess` does for names without an extension)
-//! * an unquoted path with spaces is resolved by probing every prefix that ends in an
-//!   executable extension; it is only `Missing` when none exists
-//! * a launcher (`cmd /c`, `powershell`, `msiexec`, ...) is judged by the launcher itself; only
-//!   `rundll32 lib.dll,Entry` is followed to its library
+// Working out which file a registry value points at, and whether that file is really gone.
 
 use super::regaccess::{Stat, WinProbe};
 
-/// Verdict on a path or command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Located {
-    /// The target exists (in some spelling).
     Present,
-    /// Unambiguously named, and gone. Carries the path (for messages).
     Missing(String),
-    /// Cannot tell; the caller must not report it.
     Unknown,
 }
 
@@ -36,7 +15,6 @@ impl Located {
     }
 }
 
-/// Extensions that mark the end of a program / library path in a command line.
 const KNOWN_EXTS: &[&str] = &[
     "exe", "com", "bat", "cmd", "scr", "cpl", "msc", "lnk", "dll", "sys", "ocx", "vbs", "wsf",
     "js", "ps1", "msi", "tlb", "olb", "wav", "hlp", "chm", "ttf", "ttc", "otf", "fon", "ax", "drv",
@@ -57,9 +35,6 @@ fn last_segment_has_dot(path: &str) -> bool {
     path.rsplit('\\').next().unwrap_or(path).contains('.')
 }
 
-// ---------------------------------------------------------------- environment
-
-/// The Windows directory (`C:\Windows`), without a trailing backslash.
 pub fn windir<P: WinProbe + ?Sized>(p: &P) -> Option<String> {
     p.env_var("SystemRoot")
         .or_else(|| p.env_var("windir"))
@@ -67,8 +42,6 @@ pub fn windir<P: WinProbe + ?Sized>(p: &P) -> Option<String> {
         .filter(|w| !w.is_empty())
 }
 
-/// Expand `%NAME%` references. Unresolvable references are left as they are (the caller then
-/// treats a path containing `%` as unknown), and a `%` that cannot start a reference stays literal.
 pub fn expand_env<P: WinProbe + ?Sized>(p: &P, s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
@@ -200,7 +173,7 @@ fn classify<P: WinProbe + ?Sized>(p: &P, cand: &str, try_exe: bool) -> Located {
         c.to_string()
     };
     if c.starts_with("\\\\") {
-        return Located::Unknown; // UNC
+        return Located::Unknown;
     }
     let w = windir(p);
     if let Some(letter) = drive_letter(&c) {
@@ -228,8 +201,6 @@ fn classify<P: WinProbe + ?Sized>(p: &P, cand: &str, try_exe: bool) -> Located {
         return Located::Missing(c.trim_end_matches('\\').to_string());
     }
     if c.contains('\\') || c.contains('/') {
-        // Relative with a separator: only meaningful relative to the Windows directory
-        // (`system32\drivers\x.sys`), and never "missing".
         if c.starts_with(['\\', '/', '.']) {
             return Located::Unknown;
         }
@@ -244,7 +215,6 @@ fn classify<P: WinProbe + ?Sized>(p: &P, cand: &str, try_exe: bool) -> Located {
         }
         return Located::Unknown;
     }
-    // A bare name: look where Windows would.
     if !is_bare_name(&c) {
         return Located::Unknown;
     }
@@ -302,7 +272,6 @@ fn basename_lower(path: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// `rundll32 [switches] lib.dll,Entry args`: the library is what has to exist.
 fn locate_rundll_target<P: WinProbe + ?Sized>(p: &P, rest: &str) -> Located {
     let rest = rest.trim_start();
     let dll = if let Some(q) = rest.strip_prefix('"') {
@@ -323,15 +292,12 @@ fn locate_rundll_target<P: WinProbe + ?Sized>(p: &P, rest: &str) -> Located {
     classify(p, dll, false)
 }
 
-/// Judge a command line: the program (or, for `rundll32`, its library) must be identifiable
-/// and gone for the result to be [`Located::Missing`].
 pub fn locate_command<P: WinProbe + ?Sized>(p: &P, raw: &str) -> Located {
     let Some(s) = prepare(p, raw) else {
         return Located::Unknown;
     };
     let s = s.trim();
 
-    // rundll32 is judged by the library it loads.
     let (first, after_first) = if let Some(q) = s.strip_prefix('"') {
         match q.find('"') {
             Some(end) => (&q[..end], &q[end + 1..]),
@@ -348,8 +314,7 @@ pub fn locate_command<P: WinProbe + ?Sized>(p: &P, raw: &str) -> Located {
         return locate_rundll_target(p, after_first);
     }
 
-    // Candidate program paths, in the order CreateProcess would try them.
-    let mut cands: Vec<(String, bool)> = Vec::new(); // (path, ends in a known extension)
+    let mut cands: Vec<(String, bool)> = Vec::new();
     let mut inner_looks_like_args = false;
     if let Some(q) = s.strip_prefix('"') {
         let end = q.find('"');
@@ -370,7 +335,6 @@ pub fn locate_command<P: WinProbe + ?Sized>(p: &P, raw: &str) -> Located {
         let bytes = s.as_bytes();
         let mut i = 0;
         while i < bytes.len() {
-            // token [start, end)
             while i < bytes.len() && (bytes[i] as char).is_whitespace() {
                 i += 1;
             }
@@ -383,15 +347,14 @@ pub fn locate_command<P: WinProbe + ?Sized>(p: &P, raw: &str) -> Located {
             }
             let token = &s[start..i];
             if token.contains('"') && pos > 0 {
-                break; // arguments start here
+                break;
             }
             cands.push((s[..i].to_string(), has_known_ext(token)));
             pos += 1;
             if pos > 12 {
-                break; // no sane path has more than a dozen spaces
+                break;
             }
         }
-        // Keep the first token, plus every prefix that ends in a known extension.
         let first_only = cands.first().cloned();
         cands.retain(|(_, ext)| *ext);
         if let Some(f) = first_only {
@@ -415,15 +378,12 @@ pub fn locate_command<P: WinProbe + ?Sized>(p: &P, raw: &str) -> Located {
     if verdicts.iter().any(|(v, _)| *v == Located::Unknown) {
         return Located::Unknown;
     }
-    // Every spelling is missing. Report only when the program clearly has an executable
-    // extension (something like `C:\dir\file.xyz` might be a document opened by a launcher).
     match verdicts.into_iter().find(|(_, ext)| *ext) {
         Some((Located::Missing(path), _)) if !inner_looks_like_args => Located::Missing(path),
         _ => Located::Unknown,
     }
 }
 
-/// Type library values end in an optional resource index: `C:\x\lib.dll\2`.
 pub fn strip_resource_index(path: &str) -> &str {
     let t = path.trim();
     if let Some((head, tail)) = t.rsplit_once('\\') {
@@ -464,8 +424,6 @@ mod tests {
         Located::Missing(p.to_string())
     }
 
-    // ---------------- env / prefixes
-
     #[test]
     fn env_expansion() {
         let w = w();
@@ -478,7 +436,6 @@ mod tests {
             expand_env(&w, r"%ProgramFiles(x86)%\a"),
             r"C:\Program Files (x86)\a"
         );
-        // "%1 %SystemRoot%" : the first % cannot start a reference (whitespace inside)
         assert_eq!(expand_env(&w, r"%1 %SystemRoot%"), r"%1 C:\Windows");
     }
 
@@ -511,8 +468,6 @@ mod tests {
         );
     }
 
-    // ---------------- quoted / unquoted
-
     #[test]
     fn quoted_paths() {
         let w = w();
@@ -528,7 +483,6 @@ mod tests {
             locate_command(&w, r#""C:\Program Files\Acme App\acme.exe""#),
             Located::Present
         );
-        // arguments containing quotes and unresolved parameters do not matter
         assert_eq!(
             locate_command(&w, r#""C:\Program Files\Acme App\acme.exe" "%1" --x="a b""#),
             Located::Present
@@ -551,7 +505,6 @@ mod tests {
             locate_command(&w, r"C:\Program Files\Acme App\gone.exe /S"),
             missing(r"C:\Program Files\Acme App\gone.exe")
         );
-        // the file name itself contains a space
         assert_eq!(
             locate_command(&w, r"C:\Program Files\Two Words\one two.exe -q"),
             Located::Present
@@ -585,7 +538,6 @@ mod tests {
         let w = w();
         assert_eq!(locate_command(&w, r"C:\Tools\tool"), Located::Present);
         assert_eq!(locate_command(&w, r"C:\Tools\tool -x"), Located::Present);
-        // missing but without an executable extension: ambiguous -> not reported
         assert_eq!(locate_command(&w, r"C:\Tools\nothere"), Located::Unknown);
         assert_eq!(locate_command(&w, r"C:\Tools\file.xyz"), Located::Unknown);
     }
@@ -603,8 +555,6 @@ mod tests {
         );
     }
 
-    // ---------------- redirection
-
     #[test]
     fn wow64_redirection_counts_as_present() {
         let w = w();
@@ -620,7 +570,6 @@ mod tests {
             locate_path(&w, r"C:\WINDOWS\SYSTEM32\gone32.dll"),
             missing(r"C:\WINDOWS\SYSTEM32\gone32.dll")
         );
-        // Program Files <-> Program Files (x86)
         assert_eq!(
             locate_command(&w, r"C:\Program Files\Old App\old.exe"),
             Located::Present
@@ -641,8 +590,6 @@ mod tests {
         );
     }
 
-    // ---------------- environment
-
     #[test]
     fn env_var_paths() {
         let w = w();
@@ -660,8 +607,6 @@ mod tests {
         assert_eq!(locate_command(&w, r#""%1" /x"#), Located::Unknown);
     }
 
-    // ---------------- rundll32
-
     #[test]
     fn rundll32_follows_the_library() {
         let w = w();
@@ -678,7 +623,6 @@ mod tests {
             locate_command(&w, r#"rundll32 "C:\Program Files\Acme App\gone.dll",Entry"#),
             missing(r"C:\Program Files\Acme App\gone.dll")
         );
-        // unquoted path with spaces: the library ends at the comma
         assert_eq!(
             locate_command(
                 &w,
@@ -693,7 +637,6 @@ mod tests {
             ),
             Located::Present
         );
-        // a bare library that cannot be found is ambiguous
         assert_eq!(
             locate_command(&w, "rundll32.exe nowhere.dll,Entry"),
             Located::Unknown
@@ -706,14 +649,12 @@ mod tests {
         );
     }
 
-    // ---------------- bare names / launchers
-
     #[test]
     fn bare_names_are_present_or_unknown_never_missing() {
         let w = w();
         assert_eq!(locate_command(&w, "notepad.exe"), Located::Present);
         assert_eq!(locate_command(&w, "notepad"), Located::Present);
-        assert_eq!(locate_command(&w, "tool.exe"), Located::Present); // via PATH
+        assert_eq!(locate_command(&w, "tool.exe"), Located::Present);
         assert_eq!(locate_command(&w, "nothere.exe"), Located::Unknown);
         assert_eq!(locate_path(&w, "shell32.dll"), Located::Present);
         assert_eq!(locate_path(&w, "nothere.dll"), Located::Unknown);
@@ -736,17 +677,13 @@ mod tests {
         );
     }
 
-    // ---------------- drives, UNC, permissions
-
     #[test]
     fn removable_network_and_missing_drives_are_unknown() {
         let w = w();
         w.removable_drive('E');
         assert_eq!(locate_command(&w, r"E:\usb\app.exe"), Located::Unknown);
         assert_eq!(locate_path(&w, r"E:\usb\app.dll"), Located::Unknown);
-        // Z: does not exist at all (unplugged / unmapped)
         assert_eq!(locate_command(&w, r"Z:\net\app.exe"), Located::Unknown);
-        // a fixed second drive is fine
         w.fixed_drive('D');
         assert_eq!(
             locate_command(&w, r"D:\Games\g.exe"),
@@ -786,7 +723,6 @@ mod tests {
         w.fixed_drive('D');
         w.unreadable(r"D:\Private\a.exe");
         assert_eq!(locate_command(&w, r"D:\Private\a.exe"), Located::Unknown);
-        // even one unreadable alternate blocks "missing"
         w.unreadable(r"C:\Windows\SysWOW64\x.dll");
         assert_eq!(
             locate_path(&w, r"C:\Windows\System32\x.dll"),
@@ -812,8 +748,6 @@ mod tests {
         assert_eq!(locate_command(&w, r"System32\gone.exe"), Located::Unknown);
     }
 
-    // ---------------- plain paths
-
     #[test]
     fn plain_paths() {
         let w = w();
@@ -824,7 +758,7 @@ mod tests {
             locate_path(&w, r"C:\Tools\gone.dll"),
             missing(r"C:\Tools\gone.dll")
         );
-        assert_eq!(locate_path(&w, r"C:\Tools"), Located::Present); // directories too
+        assert_eq!(locate_path(&w, r"C:\Tools"), Located::Present);
         assert_eq!(locate_path(&w, r"C:\Tools\"), Located::Present);
         assert_eq!(locate_path(&w, r"C:\a.dll;C:\b.dll"), Located::Unknown);
         assert_eq!(locate_path(&w, ""), Located::Unknown);
@@ -844,6 +778,6 @@ mod tests {
         assert!(has_known_ext("b.dll"));
         assert!(!has_known_ext(r"C:\a.dir\b"));
         assert!(!has_known_ext("b.txt"));
-        assert!(!has_known_ext(".exe")); // a dotfile is not a program
+        assert!(!has_known_ext(".exe"));
     }
 }

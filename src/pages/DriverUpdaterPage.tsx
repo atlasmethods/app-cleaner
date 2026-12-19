@@ -1,3 +1,4 @@
+// Driver updater page.
 import { useMemo, useState } from 'react';
 import { CheckCircle2, HardDriveDownload, Loader2, RotateCw, ScanSearch, XCircle } from 'lucide-react';
 import type { BackupResult, DriverEntry, DriverUpdateReport } from '../api/driver_updater';
@@ -33,7 +34,6 @@ export default function DriverUpdaterPage() {
   const active = scan.loading ? scan : update.loading ? update : backup.loading ? backup : null;
   const results = useMemo(() => new Map((report?.results ?? []).map((r) => [r.id, r])), [report]);
   const needsReboot = report?.rebootRequired ?? false;
-  // No driver tool on this machine is a normal situation, not a failure.
   const unsupported = scan.error?.code === 'Unsupported' ? scan.error : null;
   const error = (unsupported ? null : scan.error) ?? update.error ?? backup.error;
 

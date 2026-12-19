@@ -21,5 +21,4 @@ tauri = { version = "2.12.0", features = ["tray-icon"] }
 
 
 [features]
-# Enabled by the Tauri CLI for production builds (serve embedded assets instead of devUrl).
 custom-protocol = ["tauri/custom-protocol"]

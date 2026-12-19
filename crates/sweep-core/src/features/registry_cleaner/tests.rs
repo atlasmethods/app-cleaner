@@ -1,6 +1,4 @@
-//! Scan -> fix -> backup -> restore through the public API, on the fake Windows registry and on
-//! fixture trees. External programs are a scripted `MockRunner` wrapped in [`FsRunner`], which
-//! also performs the few file effects a real `reg export`, `rm`, `install` and `ln` would have.
+// Scan -> fix -> backup -> restore through the public API, on the fake Windows registry and on fixture trees.
 
 use serde_json::{json, Value};
 use std::fs;
@@ -18,20 +16,15 @@ use crate::error::{ApiError, ErrorCode, Result};
 use crate::job::Job;
 use crate::runner::{CmdOutput, CommandRunner, MockRunner};
 
-// ---------------------------------------------------------------- harness
-
-/// `MockRunner` plus the file effects of the commands the cleaner relies on.
 struct FsRunner {
     mock: MockRunner,
-    /// `reg export` of a key containing this text fails.
     fail_export: Mutex<Option<String>>,
-    /// `reg export` reports success but writes nothing.
     silent_export: Mutex<bool>,
 }
 
 impl CommandRunner for FsRunner {
     fn run(&self, program: &str, args: &[&str]) -> Result<CmdOutput> {
-        let scripted = self.mock.run(program, args); // records the call
+        let scripted = self.mock.run(program, args);
         match (program, args) {
             ("reg", ["export", key, file, ..]) => {
                 if self
@@ -132,8 +125,6 @@ fn calls(m: &MockRunner) -> Vec<String> {
         .collect()
 }
 
-// ---------------------------------------------------------------- Windows
-
 const SHARED: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\SharedDLLs";
 const RUN: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 const MUI: &str = r"SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
@@ -206,11 +197,8 @@ fn windows_scan_reports_counts_for_every_category_and_leaves_the_machine_alone()
         assert!(first.get(k).is_some(), "{k}");
     }
     assert_eq!(first["id"].as_str().unwrap().len(), 32);
-    // scanning never runs a program
     assert!(h.mock.calls().is_empty());
-    // ids are stable across scans
     assert_eq!(ids(&s), ids(&windows_scan(&h, &w)));
-    // a category subset
     let sub = with_registry(w.clone(), || {
         call(
             &h.ctx,
@@ -221,7 +209,6 @@ fn windows_scan_reports_counts_for_every_category_and_leaves_the_machine_alone()
     });
     assert_eq!(sub["issues"].as_array().unwrap().len(), 1);
     assert_eq!(sub["scanned"], json!(["startup"]));
-    // unknown / empty category lists are rejected
     with_registry(w.clone(), || {
         for bad in [json!({"categories": ["nope"]}), json!({"categories": []})] {
             assert_eq!(
@@ -287,10 +274,8 @@ fn windows_fix_backs_up_every_key_before_the_first_delete() {
             .filter(|(_, l)| l.starts_with("reg export"))
             .map(|(i, _)| i)
             .collect();
-        // three distinct keys, all exported before anything changes
         assert_eq!(exports.len(), 3, "{c:?}");
         assert!(exports.iter().all(|i| *i < first_change), "{c:?}");
-        // per-user changes are direct, machine-wide ones are one elevated batch
         assert_eq!(c.iter().filter(|l| l.starts_with("reg delete")).count(), 2);
         assert_eq!(c.iter().filter(|l| l.starts_with("powershell")).count(), 1);
         let ps = &h
@@ -308,7 +293,6 @@ fn windows_fix_backs_up_every_key_before_the_first_delete() {
             "{c:?}"
         );
 
-        // the backup exists and is listed
         let dir = h.ctx.env.data_dir.join("backups").join(&backup_id);
         assert!(dir.join("manifest.json").is_file());
         assert!(dir.join("000.reg").is_file());
@@ -408,7 +392,6 @@ fn a_failed_backup_aborts_before_any_change() {
                 .any(|l| l.starts_with("reg delete") || l.starts_with("powershell")),
             "{c:?}"
         );
-        // the half-made backup does not linger
         let backups = h.ctx.env.data_dir.join("backups");
         assert!(fs::read_dir(&backups)
             .map(|mut r| r.next().is_none())
@@ -532,7 +515,6 @@ fn windows_restore_imports_every_saved_key() {
             1
         );
         assert!(after.iter().all(|l| !l.contains("delete")));
-        // restoring on another platform is refused
         let mut lin = h.ctx.clone();
         lin.env.os = Os::Linux;
         assert_eq!(
@@ -614,8 +596,6 @@ fn delete_backup_removes_only_that_backup() {
     });
 }
 
-// ---------------------------------------------------------------- Linux
-
 #[cfg(unix)]
 mod linux {
     use super::*;
@@ -640,7 +620,6 @@ mod linux {
 
     const MIME: &str = "# comments stay\n[Default Applications]\ntext/plain=gedit.desktop;\nimage/png=gone.desktop;eog.desktop;\n\n[Added Associations]\ntext/html=gone.desktop;\nx/y=gedit.desktop;gone.desktop;\n\n[Removed Associations]\ntext/x=gone.desktop;\n";
 
-    /// A home with one of everything, plus valid neighbours that must survive.
     struct Fixture {
         h: H,
         launcher: PathBuf,
@@ -716,7 +695,6 @@ mod linux {
         assert_eq!(s["counts"]["mime_associations"], 3);
         assert_eq!(s["counts"]["user_services"], 1);
         assert_eq!(s["issues"].as_array().unwrap().len(), 7);
-        // read-only
         assert_eq!(fs::read_to_string(&f.mimeapps).unwrap(), MIME);
         assert!(f.launcher.exists());
         let l = s["issues"]
@@ -742,31 +720,25 @@ mod linux {
         assert_eq!(out["failed"], 0);
         let id = out["backupId"].as_str().unwrap().to_string();
 
-        // the broken things are gone...
         for p in [&f.launcher, &f.autostart, &f.service] {
             assert!(!p.exists(), "{p:?}");
         }
         assert!(fs::symlink_metadata(&f.link).is_err());
         assert!(fs::symlink_metadata(&f.wants).is_err());
-        // ...the good neighbours are untouched...
         assert!(f.good_launcher.exists());
         assert!(fs::symlink_metadata(&f.good_link).is_ok());
-        // ...and mimeapps.list lost exactly the missing ids, nothing else
         assert_eq!(
             fs::read_to_string(&f.mimeapps).unwrap(),
             "# comments stay\n[Default Applications]\ntext/plain=gedit.desktop;\nimage/png=eog.desktop;\n\n[Added Associations]\nx/y=gedit.desktop;\n\n[Removed Associations]\ntext/x=gone.desktop;\n"
         );
         assert_eq!(mode(&f.mimeapps), 0o640);
-        // a fresh scan is clean
         assert!(scan(&f.h.ctx)["issues"].as_array().unwrap().is_empty());
 
-        // the backup lists what was fixed
         let list = call(&f.h.ctx, "registry_cleaner.list_backups", json!({})).unwrap();
         assert_eq!(list[0]["id"], id.as_str());
         assert_eq!(list[0]["issueCount"], 7);
         assert_eq!(list[0]["platform"], "linux");
 
-        // restore: byte-identical content and mode bits, symlinks recreated
         let r = call(
             &f.h.ctx,
             "registry_cleaner.restore_backup",
@@ -785,7 +757,6 @@ mod linux {
             Path::new("../gone.service")
         );
         assert!(f.autostart.exists());
-        // the same problems are back
         assert_eq!(scan(&f.h.ctx)["issues"].as_array().unwrap().len(), 7);
     }
 
@@ -832,7 +803,6 @@ mod linux {
     fn if_the_backup_cannot_be_made_nothing_changes() {
         let f = fixture();
         let s = scan(&f.h.ctx);
-        // <data>/backups is a plain file: no backup folder can be created
         fs::create_dir_all(&f.h.ctx.env.data_dir).unwrap();
         fs::write(f.h.ctx.env.data_dir.join("backups"), b"in the way").unwrap();
         let e = call(
@@ -858,8 +828,6 @@ mod linux {
         let f = fixture();
         let s = scan(&f.h.ctx);
         let want = ids(&s);
-        // A launcher that turned into a directory since the user's scan is not in the fresh
-        // scan any more: refused for that id only.
         fs::remove_file(&f.launcher).unwrap();
         fs::create_dir(&f.launcher).unwrap();
         let out = call(&f.h.ctx, "registry_cleaner.fix", json!({"issueIds": want})).unwrap();
@@ -940,7 +908,6 @@ mod linux {
                 "{c:?}"
             );
             assert!(c.iter().any(|l| l.ends_with("broken-sys.desktop")));
-            // the backup copy was made before the privileged removal
             let r = call(
                 &f.h.ctx,
                 "registry_cleaner.restore_backup",
@@ -965,7 +932,6 @@ mod linux {
                     .env
                     .sys_path("/usr/share/applications/broken-sys.desktop");
             write(&sys, &broken("/opt/gone/sys"));
-            // no pkexec at all
             let s = call(
                 &f.h.ctx,
                 "registry_cleaner.scan",
@@ -1044,9 +1010,7 @@ mod linux {
                 .position(|l| l == "apt-get remove -y -- liba")
                 .unwrap();
             assert!(sim < real);
-            // only the selected package was named
             assert!(!c.iter().any(|l| l.contains("libb") && l.contains("remove")));
-            // and the backup remembers it, so restore can reinstall it
             f.h.mock.on(
                 "apt-get",
                 &["install", "-y", "--", "liba"],
@@ -1146,7 +1110,6 @@ mod linux {
         let id = out["backupId"].as_str().unwrap();
         let dir = f.h.ctx.env.data_dir.join("backups").join(id);
         assert!(dir.is_dir());
-        // settings written next to the backups survive
         crate::features::settings::update(&f.h.ctx, |s| s.language = "en".into()).unwrap();
         call(
             &f.h.ctx,

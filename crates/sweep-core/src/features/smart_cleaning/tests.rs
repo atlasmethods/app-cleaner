@@ -1,4 +1,4 @@
-//! smart_cleaning API: config validation, junk check (+ auto clean) and agent status.
+// smart_cleaning API: config validation, junk check (+ auto clean) and agent status.
 
 use super::*;
 use crate::api::dispatch;
@@ -60,10 +60,8 @@ fn set_config_merges_validates_and_persists() {
     assert_eq!(v["cleanOnBrowserClose"], json!(["Google Chrome"]));
     assert_eq!(v["notify"], true, "untouched fields keep their value");
     assert_eq!(v["checkIntervalMinutes"], 5);
-    // It is the same data the settings API sees.
     let s = call(&b, "settings.get", Value::Null).unwrap();
     assert_eq!(s["smart"], v);
-    // A second partial update keeps the first.
     let v2 = call(&b, "smart_cleaning.set_config", json!({"autoClean": true})).unwrap();
     assert_eq!(v2["thresholdMb"], 1000);
     assert_eq!(v2["autoClean"], true);
@@ -122,7 +120,6 @@ fn browser_groups_are_the_browsers_with_rules_here() {
 fn the_new_settings_survive_old_and_damaged_files() {
     let b = bed();
     fs::create_dir_all(&b.ctx.env.data_dir).unwrap();
-    // An old file without the new fields.
     fs::write(
         b.ctx.env.data_dir.join("settings.json"),
         r#"{"smart":{"enabled":true,"thresholdMb":800}}"#,
@@ -134,7 +131,6 @@ fn the_new_settings_survive_old_and_damaged_files() {
         (s.check_interval_minutes, s.enforce_sleep_minutes),
         (60, 15)
     );
-    // A hand-edited out-of-range interval falls back to the defaults for the group.
     fs::write(
         b.ctx.env.data_dir.join("settings.json"),
         r#"{"smart":{"enabled":true,"checkIntervalMinutes":1}}"#,
@@ -174,7 +170,6 @@ fn check_measures_the_enabled_rules_without_touching_anything() {
     settings::update(&b.ctx, |s| s.smart.threshold_mb = 4).unwrap();
     let v = call(&b, "smart_cleaning.check", Value::Null).unwrap();
     assert_eq!(v["overThreshold"], false);
-    // Exactly at the threshold counts as over.
     settings::update(&b.ctx, |s| s.smart.threshold_mb = 3).unwrap();
     assert_eq!(
         call(&b, "smart_cleaning.check", Value::Null).unwrap()["overThreshold"],
@@ -186,14 +181,12 @@ fn check_measures_the_enabled_rules_without_touching_anything() {
 fn check_auto_cleans_only_when_enabled_and_over_the_threshold() {
     let b = junk_bed(3);
     let big = big_file(&b);
-    // autoClean without smart cleaning enabled: never.
     settings::update(&b.ctx, |s| s.smart.auto_clean = true).unwrap();
     assert!(call(&b, "smart_cleaning.check", Value::Null)
         .unwrap()
         .get("cleaned")
         .is_none());
     assert!(big.exists());
-    // Enabled but under the threshold: no clean.
     settings::update(&b.ctx, |s| {
         s.smart.enabled = true;
         s.smart.threshold_mb = 50;
@@ -204,7 +197,6 @@ fn check_auto_cleans_only_when_enabled_and_over_the_threshold() {
         .get("cleaned")
         .is_none());
     assert!(big.exists());
-    // Over: cleaned, and the history says "smart".
     settings::update(&b.ctx, |s| s.smart.threshold_mb = 1).unwrap();
     let v = call(&b, "smart_cleaning.check", Value::Null).unwrap();
     assert_eq!(v["cleaned"]["removedBytes"], 3 * MB);
@@ -214,7 +206,6 @@ fn check_auto_cleans_only_when_enabled_and_over_the_threshold() {
     let h = call(&b, "cleaner.history", json!({"limit": 1})).unwrap();
     assert_eq!(h[0]["source"], "smart");
     assert_eq!(h[0]["id"], v["cleaned"]["historyId"]);
-    // Nothing left: the next check is under the threshold.
     let v = call(&b, "smart_cleaning.check", Value::Null).unwrap();
     assert_eq!(v["junkBytes"], 0);
     assert_eq!(v["overThreshold"], false);

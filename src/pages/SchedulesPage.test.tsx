@@ -1,3 +1,4 @@
+// Tests for SchedulesPage.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -136,7 +137,6 @@ describe('SchedulesPage', () => {
     const sheet = await screen.findByTestId('schedule-sheet');
     await user.type(within(sheet).getByTestId('schedule-name'), 'Weekend');
     await user.selectOptions(within(sheet).getByTestId('schedule-frequency'), 'weekly');
-    // Monday is preselected; add Saturday and Sunday.
     await user.click(within(sheet).getByTestId('schedule-weekday-6'));
     await user.click(within(sheet).getByTestId('schedule-weekday-7'));
     await user.click(within(sheet).getByTestId('schedule-weekday-1'));
@@ -318,7 +318,6 @@ describe('SchedulesPage', () => {
   });
 });
 
-/** `<input type="time">` only accepts HH:MM; set it like the browser would. */
 function fireTime(el: HTMLElement, value: string) {
   const input = el as HTMLInputElement;
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;

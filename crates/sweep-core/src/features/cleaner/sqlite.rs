@@ -1,10 +1,4 @@
-//! Row-level cleaning of SQLite databases (browser history, cookies, form data).
-//!
-//! Reads (analysis) open the file `immutable=1`: no locks, no journal/WAL handling and
-//! therefore no side effects on disk at all. Writes open read-write with a zero busy
-//! timeout; a locked database means the owning app is running and is reported as
-//! [`DbError::InUse`] instead of waiting or forcing anything. All changes happen in one
-//! `BEGIN IMMEDIATE` transaction and `VACUUM` runs only after a successful commit.
+// Row-level cleaning of SQLite databases (browser history, cookies, form data).
 
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
@@ -14,7 +8,6 @@ use crate::features::cleaner::rules::Family;
 
 #[derive(Debug)]
 pub enum DbError {
-    /// Database is locked (the app is using it).
     InUse,
     Other(String),
 }
@@ -39,7 +32,6 @@ fn classify(e: rusqlite::Error) -> DbError {
     }
 }
 
-/// "no such table/column" - a schema difference between browser versions, not a failure.
 fn is_missing_schema(e: &rusqlite::Error) -> bool {
     match e {
         rusqlite::Error::SqliteFailure(_, Some(msg)) => {
@@ -49,8 +41,6 @@ fn is_missing_schema(e: &rusqlite::Error) -> bool {
     }
 }
 
-/// `file:` URI for `path` with `immutable=1`; every byte outside `[A-Za-z0-9-._~/:]` is
-/// percent-encoded so `?`, `#` and `%` in paths cannot change its meaning.
 pub fn immutable_uri(path: &Path) -> String {
     let s = path.to_string_lossy().replace('\\', "/");
     let s = if s.starts_with('/') {
@@ -81,8 +71,6 @@ fn open_read_only(path: &Path) -> Result<Connection, DbError> {
     .map_err(classify)
 }
 
-/// Stubs for notification-only SQL functions that Firefox's `places.sqlite` triggers
-/// call. Without them a plain DELETE on those tables fails with "no such function".
 fn register_stub_functions(conn: &Connection) -> rusqlite::Result<()> {
     for name in [
         "note_sync_change",
@@ -116,17 +104,14 @@ fn count(conn: &Connection, q: &str) -> Result<u64, DbError> {
     }
 }
 
-/// Number of rows `count_query` reports (a single-value query), read without side effects.
 pub fn count_rows(db: &Path, count_query: &str) -> Result<u64, DbError> {
     let conn = open_read_only(db)?;
     count(&conn, count_query)
 }
 
-/// What a write-clean did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct CleanOutcome {
     pub rows: u64,
-    /// `VACUUM` could not run (data is still removed; the file just did not shrink).
     pub vacuum_skipped: bool,
 }
 
@@ -150,9 +135,6 @@ fn finish(conn: &Connection, result: Result<u64, DbError>) -> Result<CleanOutcom
     }
 }
 
-/// Run `statements` in one transaction; returns rows as counted by `count_query` just
-/// before deleting. Statements that hit a missing table/column are skipped (schema
-/// differs between browser versions); any other error rolls everything back.
 pub fn clean_db(
     db: &Path,
     statements: &[String],
@@ -174,9 +156,6 @@ pub fn clean_db(
     finish(&conn, result)
 }
 
-// ---------------------------------------------------------------- cookies
-
-/// Table and host column for a browser family.
 fn cookie_table(family: Family) -> (&'static str, &'static str) {
     match family {
         Family::Chromium => ("cookies", "host_key"),
@@ -184,13 +163,10 @@ fn cookie_table(family: Family) -> (&'static str, &'static str) {
     }
 }
 
-/// Normalize a cookie host (`.Example.com` -> `example.com`).
 pub fn normalize_host(host: &str) -> String {
     host.trim().trim_start_matches('.').to_ascii_lowercase()
 }
 
-/// Does `host` fall under `domain` (equal, or a subdomain of it)? Both normalized.
-/// Numeric IPv4 hosts only ever match themselves.
 pub fn host_matches_domain(host: &str, domain: &str) -> bool {
     if host == domain {
         return true;
@@ -207,7 +183,6 @@ pub fn host_matches_any(host: &str, domains: &[String]) -> bool {
     domains.iter().any(|d| host_matches_domain(host, d))
 }
 
-/// Per-host cookie counts (raw host strings), read side-effect free.
 pub fn cookie_counts(db: &Path, family: Family) -> Result<Vec<(String, u64)>, DbError> {
     let (table, col) = cookie_table(family);
     let conn = open_read_only(db)?;
@@ -227,11 +202,8 @@ pub fn cookie_counts(db: &Path, family: Family) -> Result<Vec<(String, u64)>, Db
     Ok(out)
 }
 
-/// Which cookies to delete.
 pub enum CookieSelect<'a> {
-    /// Everything except hosts under any of these domains.
     AllExcept(&'a [String]),
-    /// Only hosts under any of these domains.
     Only(&'a [String]),
 }
 
@@ -245,7 +217,6 @@ impl CookieSelect<'_> {
     }
 }
 
-/// Number of cookies `select` would delete (side-effect free).
 pub fn count_cookies(db: &Path, family: Family, select: &CookieSelect) -> Result<u64, DbError> {
     Ok(cookie_counts(db, family)?
         .into_iter()
@@ -254,7 +225,6 @@ pub fn count_cookies(db: &Path, family: Family, select: &CookieSelect) -> Result
         .sum())
 }
 
-/// Delete the selected cookies in one transaction; returns how many were removed.
 pub fn delete_cookies(
     db: &Path,
     family: Family,

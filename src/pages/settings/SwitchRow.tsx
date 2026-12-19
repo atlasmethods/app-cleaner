@@ -1,3 +1,4 @@
+// Switch row for the settings page.
 import type { ReactNode } from 'react';
 import { Switch } from '../../components/Switch';
 
@@ -10,7 +11,6 @@ interface Props {
   disabled?: boolean;
 }
 
-/** A settings row: text on the left, switch on the right (wraps safely at 320 px). */
 export function SwitchRow({ label, hint, checked, onChange, testId, disabled }: Props) {
   return (
     <div className="flex min-w-0 items-center gap-2">

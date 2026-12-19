@@ -1,3 +1,4 @@
+// App bar component.
 import { ChevronLeft } from 'lucide-react';
 
 interface Props {

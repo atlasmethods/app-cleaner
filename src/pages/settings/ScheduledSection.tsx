@@ -1,9 +1,9 @@
+// Entry point to the schedules page.
 import { CalendarClock, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Card } from '../../components/Card';
 import { t } from '../../i18n';
 
-/** Entry point to the schedules page. */
 export function ScheduledSection() {
   return (
     <Card title={t('settings.schedules')} testId="settings-schedules">

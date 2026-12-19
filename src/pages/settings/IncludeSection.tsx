@@ -1,3 +1,4 @@
+// Include section of the Settings page.
 import { useState } from 'react';
 import { FolderPlus, X } from 'lucide-react';
 import { Card } from '../../components/Card';

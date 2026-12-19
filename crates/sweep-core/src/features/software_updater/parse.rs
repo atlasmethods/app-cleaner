@@ -1,5 +1,4 @@
-//! Parsers for the "what can be updated" output of every supported package manager.
-//! Pure functions over captured tool output, so all platforms are tested on any host.
+// Parsers for the "what can be updated" output of every supported package manager.
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -44,8 +43,6 @@ impl USource {
     }
 }
 
-/// One available update. `key` is the package manager's own identifier (package name,
-/// winget Id, softwareupdate label, ...); `id` is `<source>:<key>`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     pub source: USource,
@@ -72,10 +69,6 @@ impl Item {
     }
 }
 
-// ---------------------------------------------------------------- apt
-
-/// `apt list --upgradable`:
-/// `firefox/noble-updates,noble-security 126.0 amd64 [upgradable from: 125.0]`
 pub fn parse_apt(out: &str) -> Vec<Item> {
     let mut seen = HashSet::new();
     let mut v = Vec::new();
@@ -90,7 +83,6 @@ pub fn parse_apt(out: &str) -> Vec<Item> {
         if !valid_pkg_name(name) || !seen.insert(name.to_string()) {
             continue;
         }
-        // Localised: "[upgradable from: X]" / "[aktualisierbar von: X]" - take the last word.
         let current = line
             .rfind('[')
             .and_then(|i| line[i + 1..].split(']').next())
@@ -104,8 +96,6 @@ pub fn parse_apt(out: &str) -> Vec<Item> {
     v
 }
 
-// ---------------------------------------------------------------- dnf
-
 const RPM_ARCHES: &[&str] = &[
     "x86_64", "noarch", "i686", "i386", "aarch64", "armv7hl", "ppc64le", "s390x", "src",
 ];
@@ -115,8 +105,6 @@ fn split_arch(name_arch: &str) -> Option<(&str, &str)> {
     RPM_ARCHES.contains(&a).then_some((n, a))
 }
 
-/// `dnf check-update` (exit status 100 means updates are available):
-/// `name.arch  version-release  repo`, with an "Obsoleting Packages" section to ignore.
 pub fn parse_dnf(out: &str) -> Vec<Item> {
     let mut seen = HashSet::new();
     let mut v = Vec::new();
@@ -129,7 +117,6 @@ pub fn parse_dnf(out: &str) -> Vec<Item> {
         let toks: Vec<&str> = t.split_whitespace().collect();
         let (na, ver) = match (toks.len(), pending.take()) {
             (3, _) => (toks[0], toks[1]),
-            // Old wrapped layout: long names on a line of their own.
             (2, Some(na)) => (na, toks[0]),
             (1, _) if split_arch(toks[0]).is_some() => {
                 pending = Some(toks[0]);
@@ -148,7 +135,6 @@ pub fn parse_dnf(out: &str) -> Vec<Item> {
     v
 }
 
-/// `rpm -q --queryformat %{NAME}.%{ARCH}\t%{VERSION}-%{RELEASE}\n ...` -> `name.arch` -> version.
 pub fn parse_rpm_versions(out: &str) -> HashMap<String, String> {
     out.lines()
         .filter_map(|l| l.split_once('\t'))
@@ -156,9 +142,6 @@ pub fn parse_rpm_versions(out: &str) -> HashMap<String, String> {
         .collect()
 }
 
-// ---------------------------------------------------------------- pacman
-
-/// `checkupdates` / `pacman -Qu`: `name old -> new` (lines marked `[ignored]` are skipped).
 pub fn parse_pacman(out: &str) -> Vec<Item> {
     let mut seen = HashSet::new();
     let mut v = Vec::new();
@@ -175,9 +158,6 @@ pub fn parse_pacman(out: &str) -> Vec<Item> {
     v
 }
 
-// ---------------------------------------------------------------- flatpak
-
-/// `flatpak remote-ls --updates --app --columns=application,version`.
 pub fn parse_flatpak_updates(out: &str) -> Vec<Item> {
     let mut seen = HashSet::new();
     let mut v = Vec::new();
@@ -193,7 +173,6 @@ pub fn parse_flatpak_updates(out: &str) -> Vec<Item> {
     v
 }
 
-/// `flatpak list --app --columns=application,name,version` -> id -> (name, version).
 pub fn parse_flatpak_installed(out: &str) -> HashMap<String, (String, String)> {
     out.lines()
         .filter_map(|l| {
@@ -212,9 +191,6 @@ pub fn parse_flatpak_installed(out: &str) -> HashMap<String, (String, String)> {
         .collect()
 }
 
-// ---------------------------------------------------------------- snap
-
-/// `snap refresh --list`: `Name Version Rev Size Publisher Notes`.
 pub fn parse_snap_refresh(out: &str) -> Vec<Item> {
     let mut seen = HashSet::new();
     let mut v = Vec::new();
@@ -223,7 +199,6 @@ pub fn parse_snap_refresh(out: &str) -> Vec<Item> {
         if t.len() < 4 {
             continue;
         }
-        // Header (any language) has a non-numeric revision column.
         if !t[2].chars().all(|c| c.is_ascii_digit()) {
             continue;
         }
@@ -234,8 +209,6 @@ pub fn parse_snap_refresh(out: &str) -> Vec<Item> {
     }
     v
 }
-
-// ---------------------------------------------------------------- winget
 
 fn char_width(c: char) -> usize {
     let u = c as u32;
@@ -256,7 +229,6 @@ fn char_width(c: char) -> usize {
     }
 }
 
-/// One `char` per display column (a wide character is followed by a `\0` filler).
 fn grid(line: &str) -> Vec<char> {
     let mut g = Vec::with_capacity(line.len());
     for c in line.chars() {
@@ -281,9 +253,6 @@ fn cell(g: &[char], starts: &[usize], k: usize) -> String {
         .to_string()
 }
 
-/// Display-column start of every column of the header line. winget separates columns with a
-/// single space when a header is the widest cell, so each header word starts a column; if a
-/// language uses multi-word headers (more than five words) columns are split at 2+ spaces.
 fn header_starts(header: &str) -> Vec<usize> {
     let g = grid(header);
     let words = |min_gap: usize| {
@@ -314,11 +283,6 @@ fn is_separator(line: &str) -> bool {
     t.len() >= 8 && t.chars().all(|c| c == '-')
 }
 
-/// `winget upgrade --include-unknown`. The table is fixed-width and localised, so columns
-/// are located from the header line that precedes the `-----` separator; the first five
-/// columns are Name, Id, Version, Available, Source in every language. Truncated cells
-/// end in `…`. May contain several tables (the second one lists packages that need explicit
-/// targeting).
 pub fn parse_winget(out: &str) -> Vec<Item> {
     let lines = clean_terminal_lines(out);
     let mut v = Vec::new();
@@ -337,9 +301,6 @@ pub fn parse_winget(out: &str) -> Vec<Item> {
         let mut j = i + 1;
         while j < lines.len() && !lines[j].trim().is_empty() && !is_separator(&lines[j]) {
             let g = grid(&lines[j]);
-            // Rows have whitespace right before every column start; footer sentences
-            // ("3 upgrades available.") generally do not, and are too short to fill the
-            // Id / Available cells.
             let aligned = starts[1..].iter().all(|p| match g.get(p - 1) {
                 None => true,
                 Some(c) => c.is_whitespace() || *c == '\0',
@@ -362,8 +323,6 @@ pub fn parse_winget(out: &str) -> Vec<Item> {
     v
 }
 
-// ---------------------------------------------------------------- brew
-
 fn versions_of(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -377,7 +336,6 @@ fn versions_of(v: &Value) -> String {
     }
 }
 
-/// `brew outdated --json=v2`. Pinned formulae are skipped (`brew upgrade` skips them).
 pub fn parse_brew_outdated(out: &str) -> Result<Vec<Item>, String> {
     let t = out.trim();
     if t.is_empty() {
@@ -411,9 +369,6 @@ pub fn parse_brew_outdated(out: &str) -> Result<Vec<Item>, String> {
     Ok(items)
 }
 
-// ---------------------------------------------------------------- softwareupdate
-
-/// An entry of `softwareupdate -l` before it is turned into a list item.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MacUpdate {
     pub label: String,
@@ -432,8 +387,6 @@ fn kv_fields(s: &str) -> HashMap<String, String> {
     m
 }
 
-/// `softwareupdate -l` in both the current (`* Label: ...` + `Title: ..., Version: ...`) and
-/// the older (`* label` + `Title (version), 1234K [recommended] [restart]`) layouts.
 pub fn parse_softwareupdate(out: &str) -> Vec<MacUpdate> {
     let mut v = Vec::new();
     let lines: Vec<&str> = out.lines().collect();
@@ -465,7 +418,6 @@ pub fn parse_softwareupdate(out: &str) -> Vec<MacUpdate> {
             u.version = f.get("Version").cloned().unwrap_or_default();
             u.restart = f.get("Action").is_some_and(|a| a.contains("restart"));
         } else {
-            // "iTunes (12.13.0), 258790K [recommended] [restart]"
             u.restart = detail.contains("[restart]");
             let head = detail.split(", ").next().unwrap_or("");
             if let (Some(a), Some(b)) = (head.rfind('('), head.rfind(')')) {
@@ -494,7 +446,6 @@ pub fn macos_items(updates: &[MacUpdate]) -> Vec<Item> {
 mod tests {
     use super::*;
 
-    /// `apt list --upgradable` on Ubuntu 24.04 (stdout).
     const APT: &str = "\
 Listing...
 firefox/noble-updates,noble-security 126.0+build2-0ubuntu0.24.04.1 amd64 [upgradable from: 125.0.3+build1-0ubuntu0.24.04.1]
@@ -515,29 +466,24 @@ libfoo/noble-updates 1.2 amd64 [upgradable from: 1.1]
         assert_eq!(v[0].id(), "apt:firefox");
         assert_eq!(v[2].security, Some(false));
         assert_eq!(v[2].new, "2:9.1.0016-1ubuntu7.2");
-        assert_eq!(v[3].key, "libfoo"); // multi-arch duplicate collapsed
+        assert_eq!(v[3].key, "libfoo");
     }
 
     #[test]
     fn apt_edge_cases() {
         assert!(parse_apt("").is_empty());
         assert!(parse_apt("Listing... Done\n").is_empty());
-        // German locale
         let de = "Auflistung...\nfoo/jammy-security 2.0 amd64 [aktualisierbar von: 1.0]\n";
         let v = parse_apt(de);
         assert_eq!(v[0].current, "1.0");
         assert_eq!(v[0].security, Some(true));
-        // Debian origin naming
         let v = parse_apt("bar/stable-security 1 all [upgradable from: 0]\n");
         assert_eq!(v[0].security, Some(true));
-        // no bracket
         let v = parse_apt("baz/noble 1.0 amd64\n");
         assert_eq!(v[0].current, "");
-        // hostile names are dropped
         assert!(parse_apt("-y/noble 1.0 amd64 [upgradable from: 0]\n").is_empty());
     }
 
-    /// `dnf check-update` on Fedora 40 (exit code 100).
     const DNF: &str = "\
 Last metadata expiration check: 0:12:34 ago on Mon 20 May 2024 10:00:00 AM UTC.
 
@@ -576,7 +522,6 @@ newthing.x86_64                         2.0-1.fc40                       updates
     fn dnf_edge_cases() {
         assert!(parse_dnf("").is_empty());
         assert!(parse_dnf("Last metadata expiration check: 0:00:01 ago on Mon.\n").is_empty());
-        // yum-style wrapped row
         let wrapped = "very-long-package-name-that-wraps.x86_64\n     1.0-1.fc40   updates\n";
         let v = parse_dnf(wrapped);
         assert_eq!(v.len(), 1);
@@ -591,7 +536,6 @@ newthing.x86_64                         2.0-1.fc40                       updates
         assert_eq!(m.len(), 2);
     }
 
-    /// `checkupdates` on Arch.
     const PACMAN: &str = "\
 linux 6.8.9.arch1-1 -> 6.8.10.arch1-1
 firefox 125.0.3-1 -> 126.0-1
@@ -625,7 +569,6 @@ ignoredpkg 1.0-1 -> 2.0-1 [ignored]
         assert!(parse_flatpak_updates("").is_empty());
     }
 
-    /// `snap refresh --list`.
     const SNAP: &str = "\
 Name     Version  Rev   Size   Publisher   Notes
 firefox  127.0    4400  250MB  mozilla**   -
@@ -642,7 +585,6 @@ core22   20240416 1380  74MB   canonical** base
         assert!(parse_snap_refresh("All snaps up to date.\n").is_empty());
     }
 
-    /// `winget upgrade --include-unknown` (English, 120 columns, with progress spinner).
     fn winget_sample() -> String {
         let mut s = String::from("\u{feff}   - \r   \\ \r   | \r   / \r");
         s.push_str("Name                        Id                       Version        Available      Source\r\n");
@@ -689,7 +631,6 @@ core22   20240416 1380  74MB   canonical** base
 
     #[test]
     fn winget_localised_header_and_no_updates() {
-        // Spanish: header words differ but the layout is the same.
         let es = "Nombre        Id            Versión  Disponible  Origen\n\
                   ---------------------------------------------------\n\
                   Foo App       Vendor.Foo    1.0      1.1         winget\n\
@@ -705,7 +646,6 @@ core22   20240416 1380  74MB   canonical** base
 
     #[test]
     fn winget_wide_characters_keep_alignment() {
-        // CJK characters take two columns.
         let s = "Name              Id            Version  Available  Source\n\
                  ------------------------------------------------------\n\
                  日本語アプリ      Vendor.Jp     1.0      2.0        winget\n";

@@ -1,22 +1,10 @@
-//! Running `reg.exe`: directly for per-user keys, and in batches (ONE administrator prompt per
-//! batch) for machine-wide keys.
-//!
-//! The batch is a single PowerShell command line handed to
-//! [`run_privileged`](crate::elevate::run_privileged). Nothing is read from a file the
-//! unprivileged user could swap between the prompt and the run: the commands travel inside the
-//! (authorised) command line itself. The script prints `R<index>:<exit code>:<message>` per
-//! command so every issue gets its own result.
-//!
-//! Limits: the elevated command line passes through `cmd.exe` (8191 characters), and
-//! [`crate::elevate`] refuses `"` and `%` in arguments, so scripts avoid both and batches are
-//! split by length.
+// Running `reg.exe`: directly for per-user keys, and in batches (ONE administrator prompt per batch) for machine-wide keys.
 
 use crate::ctx::Ctx;
 use crate::elevate::run_privileged;
 use crate::error::Result;
 use crate::pkgutil::summarize;
 
-/// One `reg.exe` invocation (arguments after the program name).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegCmd {
     pub args: Vec<String>,
@@ -31,7 +19,6 @@ impl RegCmd {
     pub fn delete_key(path: &str) -> RegCmd {
         RegCmd::new(&["delete", path, "/f"])
     }
-    /// `name` empty = the key's default value.
     pub fn delete_value(path: &str, name: &str) -> RegCmd {
         if name.is_empty() {
             RegCmd::new(&["delete", path, "/ve", "/f"])
@@ -44,7 +31,6 @@ impl RegCmd {
     }
 }
 
-/// Outcome of one command.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CmdResult {
     pub ok: bool,
@@ -66,7 +52,6 @@ impl CmdResult {
     }
 }
 
-/// Run one command without elevation.
 pub fn run_direct(ctx: &Ctx, cmd: &RegCmd) -> CmdResult {
     let args: Vec<&str> = cmd.args.iter().map(String::as_str).collect();
     match ctx.runner.run("reg", &args) {
@@ -80,10 +65,6 @@ fn ps_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-/// `"C:\Program Files\Foo\"` must reach `reg.exe` as one argument. Windows PowerShell 5.1 wraps
-/// an argument containing spaces in double quotes without escaping a trailing backslash, which
-/// would swallow the closing quote, so those backslashes are doubled (an argument without
-/// spaces is passed bare and is left alone).
 pub fn ps_native_arg(a: &str) -> String {
     if a.ends_with('\\') && a.contains(char::is_whitespace) {
         format!(
@@ -96,11 +77,8 @@ pub fn ps_native_arg(a: &str) -> String {
 }
 
 const SCRIPT_HEAD: &str = "function r($i,$a){$o=(& reg @a 2>&1|Out-String).Trim() -replace '\\s+',' ';'R'+$i+':'+$LASTEXITCODE+':'+$o};";
-/// Longest script sent in one elevated call (the total command line is limited to 8191).
 const MAX_SCRIPT: usize = 6000;
 
-/// The PowerShell text for one batch. Commands with `"` or `%` in an argument cannot be sent
-/// (returns `None` for those indexes' text; callers filter them beforehand).
 pub fn batch_script(cmds: &[RegCmd]) -> String {
     let mut s = String::from(SCRIPT_HEAD);
     for (i, c) in cmds.iter().enumerate() {
@@ -110,14 +88,12 @@ pub fn batch_script(cmds: &[RegCmd]) -> String {
     s
 }
 
-/// Can this command travel through the elevated command line?
 pub fn batchable(c: &RegCmd) -> bool {
     c.args
         .iter()
         .all(|a| !a.contains(['"', '%', '\n', '\r', '\0']))
 }
 
-/// Split into groups whose script stays under the length limit.
 fn chunks(cmds: &[RegCmd]) -> Vec<&[RegCmd]> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -137,7 +113,6 @@ fn chunks(cmds: &[RegCmd]) -> Vec<&[RegCmd]> {
     out
 }
 
-/// Parse `R<i>:<code>:<message>` lines.
 pub fn parse_batch_output(out: &str, n: usize) -> Vec<Option<CmdResult>> {
     let mut v: Vec<Option<CmdResult>> = vec![None; n];
     for line in out.lines() {
@@ -168,8 +143,6 @@ pub fn parse_batch_output(out: &str, n: usize) -> Vec<Option<CmdResult>> {
     v
 }
 
-/// Run every command elevated, one administrator prompt per chunk. A declined prompt fails the
-/// remaining commands with the reason; commands that cannot be sent get their own failure.
 pub fn run_privileged_batch(ctx: &Ctx, cmds: &[RegCmd]) -> Vec<CmdResult> {
     let mut results: Vec<Option<CmdResult>> = vec![None; cmds.len()];
     let sendable: Vec<usize> = (0..cmds.len()).filter(|i| batchable(&cmds[*i])).collect();
@@ -267,7 +240,7 @@ mod tests {
             ps_native_arg(r"C:\Program Files\Foo\\"),
             r"C:\Program Files\Foo\\\\"
         );
-        assert_eq!(ps_native_arg(r"C:\Foo\"), r"C:\Foo\"); // no spaces: passed bare
+        assert_eq!(ps_native_arg(r"C:\Foo\"), r"C:\Foo\");
         assert_eq!(
             ps_native_arg(r"C:\Program Files\a.dll"),
             r"C:\Program Files\a.dll"
@@ -397,7 +370,6 @@ mod tests {
                 .collect();
             let r = run_privileged_batch(&c, &cmds);
             assert!(r.iter().all(|x| !x.ok));
-            // asked once, then gave up instead of prompting again for every chunk
             assert_eq!(m.calls().len(), 1);
             assert!(r[119].message.contains("cancelled"));
         });
@@ -429,6 +401,6 @@ mod tests {
         assert!(run_direct(&c, &RegCmd::delete_key(r"HKCU\A")).ok);
         let r = run_direct(&c, &RegCmd::delete_key(r"HKCU\B"));
         assert!(!r.ok && r.message.contains("Access is denied"));
-        assert!(!run_direct(&c, &RegCmd::delete_key(r"HKCU\C")).ok); // unscripted -> error
+        assert!(!run_direct(&c, &RegCmd::delete_key(r"HKCU\C")).ok);
     }
 }

@@ -3,8 +3,6 @@
 
 use std::process::ExitCode;
 
-/// The desktop executable doubles as the headless command line: OS schedulers and autostart
-/// entries launch `<exe> clean --auto ...` / `<exe> agent`, which must never open a window.
 fn main() -> ExitCode {
     let first = std::env::args_os().nth(1);
     if first

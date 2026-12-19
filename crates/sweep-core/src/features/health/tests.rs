@@ -1,6 +1,4 @@
-//! Health check tests: the score formula (table tests), every category built from fixtures
-//! and mocks, independence of the categories, "fix does only what is listed", server-side
-//! re-validation of ids, cancellation between parts and the stored last result.
+// Health check tests: the score formula (table tests), every category built from fixtures and mocks, independence of the categories
 
 use serde_json::{json, Value};
 use std::fs;
@@ -24,8 +22,6 @@ use crate::testutil::{query_i64, Chromium, Fixture};
 
 const MB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MB;
-
-// ================================================================ the score formula
 
 #[test]
 fn score_table() {
@@ -354,12 +350,9 @@ fn inputs_are_read_from_metrics_and_unavailable_is_left_out() {
             security: 2
         })
     );
-    // 10 (space) + 10 (privacy) + 11 (security) of caps 25 + 20 + 30 = 75 -> scale 100/75
     let want = (100.0f64 - 31.0 * 100.0 / 75.0).round() as u8;
     assert_eq!(score::score_of(&cats), Some(want));
 }
-
-// ================================================================ test bed
 
 struct Bed {
     _tmp: tempfile::TempDir,
@@ -429,7 +422,6 @@ impl Bed {
     fn chrome(&self) -> crate::testutil::ChromiumProfile {
         self.fx.populate_chromium(Chromium::Chrome, "Default")
     }
-    /// Programs that changed something on the machine (anything but read-only listings).
     fn mutating_calls(&self) -> Vec<String> {
         self.mock
             .calls()
@@ -489,8 +481,6 @@ fn desktop(name: &str, exec: &str) -> String {
     format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n")
 }
 
-/// Slack (300 MB, high), Spotify (60 MB, medium), a small tray tool (5 MB, low), a security
-/// tool, a critical session agent and a disabled item that is still running.
 fn speed_bed() -> Bed {
     let b = bed_with(
         vec![
@@ -530,7 +520,6 @@ fn speed_bed() -> Bed {
             "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1",
         ),
     );
-    // Firefox is a running installed app but has no startup item: not a background app.
     write(
         &b.ctx
             .env
@@ -539,8 +528,6 @@ fn speed_bed() -> Bed {
     );
     b
 }
-
-// ================================================================ analyze: categories
 
 #[test]
 fn analysis_has_four_categories_in_order_with_titles() {
@@ -590,7 +577,6 @@ fn privacy_counts_only_cookies_off_the_keep_list() {
     b.set_keep(&["google.com", "github.com"]);
     let r = b.analyze();
     let p = cat_of(&r, CategoryId::Privacy);
-    // notgoogle.com (1) + tracker.example (2); google.com (3) and github.com (1) are kept.
     assert_eq!(p.metric("trackers"), 3);
     assert!(
         p.metric("historyRows") > 0,
@@ -611,7 +597,6 @@ fn privacy_counts_only_cookies_off_the_keep_list() {
         p.summary
     );
 
-    // With nothing kept every cookie is a tracker: 3 + 1 + 3.
     b.set_keep(&[]);
     let p = cat_of(&b.analyze(), CategoryId::Privacy).clone();
     assert_eq!(p.metric("trackers"), 7);
@@ -624,7 +609,6 @@ fn privacy_spans_browsers_and_names_them() {
     b.fx.populate_firefox("abcd.default-release");
     b.set_keep(&["google.com", "github.com", "mozilla.org"]);
     let p = cat_of(&b.analyze(), CategoryId::Privacy).clone();
-    // Chrome: 3, Firefox: ads.example (2) + notmozilla.org (1).
     assert_eq!(p.metric("trackers"), 6);
     let Finding::Trackers { browsers, .. } = &p.findings[0] else {
         panic!()
@@ -649,7 +633,6 @@ fn privacy_is_good_when_there_is_nothing() {
 fn privacy_follows_the_enabled_rule_selection() {
     let b = bed();
     b.chrome();
-    // The user turned every cookie / history / download rule off on the Clean tab.
     settings::update(&b.ctx, |s| {
         s.selected_rules = Some(vec!["chrome.cache".into()])
     })
@@ -700,7 +683,6 @@ fn space_matches_the_cleaners_analysis_of_the_same_selection() {
     assert_eq!(sp.metric("files"), rep.total_files);
     assert!(sp.fixable);
     assert!(sp.summary.contains("of junk in"), "{}", sp.summary);
-    // The top groups by size, largest first, at most five.
     let groups: Vec<(&str, u64)> = sp
         .findings
         .iter()
@@ -711,7 +693,6 @@ fn space_matches_the_cleaners_analysis_of_the_same_selection() {
         .collect();
     assert!(!groups.is_empty() && groups.len() <= 5);
     assert!(groups.windows(2).all(|w| w[0].1 >= w[1].1), "{groups:?}");
-    // Cookies / history are the privacy category's business, not counted as junk.
     let ck = cat_of(&r, CategoryId::Privacy);
     assert!(ck.metric("trackers") > 0);
 }
@@ -719,7 +700,6 @@ fn space_matches_the_cleaners_analysis_of_the_same_selection() {
 #[test]
 fn space_status_is_problem_from_one_gib() {
     let b = bed();
-    // A sparse 1 GiB file in the temp folder, older than the minimum age.
     let f = b.ctx.env.temp_dir.join("huge.tmp");
     fs::create_dir_all(&b.ctx.env.temp_dir).unwrap();
     let file = fs::File::create(&f).unwrap();
@@ -757,7 +737,6 @@ fn speed_lists_high_and_medium_startup_items_and_background_apps() {
         .iter()
         .map(|a| (a.app_id.as_str(), a.memory_bytes))
         .collect();
-    // largest first; firefox (no startup item), the security tool and the tiny tool are not "background"
     assert_eq!(ids[0], ("slack", 300 * MB));
     assert_eq!(ids[1], ("spotify", 60 * MB));
     assert!(
@@ -813,7 +792,6 @@ fn security_counts_updates_and_security_updates_separately() {
     assert_eq!(items[0].id, "apt:firefox", "security updates come first");
     assert!(items[0].security && !items[1].security);
     assert_eq!(sp.summary, "3 updates available, 1 security.");
-    // listed without refreshing the package index: only `apt list`, never `apt-get update`
     assert_eq!(
         b.mock.calls(),
         vec![(
@@ -849,18 +827,14 @@ fn security_is_unavailable_without_package_tooling() {
         sp.summary
     );
     assert!(!sp.fixable && sp.findings.is_empty());
-    // and the score still exists, computed from the three other categories
     assert_eq!(r.score, Some(100));
 }
-
-// ================================================================ independence
 
 #[test]
 fn a_failing_category_is_unavailable_and_the_others_are_reported() {
     let b = bed();
     b.chrome();
     b.fx.populate_linux_system();
-    // Every package manager that is present fails.
     b.mock.on(
         "apt",
         &["list", "--upgradable"],
@@ -873,7 +847,6 @@ fn a_failing_category_is_unavailable_and_the_others_are_reported() {
     assert_eq!(cat_of(&r, CategoryId::Privacy).status, Status::Warning);
     assert_eq!(cat_of(&r, CategoryId::Space).status, Status::Warning);
     assert_eq!(cat_of(&r, CategoryId::Speed).status, Status::Good);
-    // The score leaves the unavailable category out.
     let want = score::overall(&Inputs {
         security: None,
         ..score::inputs_of(&r.categories)
@@ -886,7 +859,6 @@ fn a_failing_category_is_unavailable_and_the_others_are_reported() {
 fn the_cleaner_categories_fail_together_and_speed_and_security_survive() {
     let b = bed();
     script_apt(&b.mock);
-    // An unusable exclusion makes the cleaner refuse to run (it fails closed).
     write(
         &b.ctx.env.data_dir.join("settings.json"),
         r#"{"exclude":[{"id":"x","pattern":"relative/not-absolute"}]}"#,
@@ -899,8 +871,6 @@ fn the_cleaner_categories_fail_together_and_speed_and_security_survive() {
     }
     assert_eq!(cat_of(&r, CategoryId::Speed).status, Status::Good);
     assert_eq!(cat_of(&r, CategoryId::Security).status, Status::Problem);
-    // Only speed (cap 25) and security (cap 30) count: 1 security update (5) + 2 regular (2)
-    // of 55 points -> 100 - 7 * 100 / 55 = 87.27
     assert_eq!(r.score, Some(87));
 }
 
@@ -961,14 +931,10 @@ fn analysis_reports_progress_per_category() {
     }
     let last = events.last().unwrap();
     assert_eq!(last.fraction, Some(1.0));
-    // Inner progress is scaled into the category's slice, so the bar never runs backwards
-    // beyond what the forwarding thread's ordering allows: every fraction stays in 0..=1.
     assert!(events
         .iter()
         .all(|e| e.fraction.is_none_or(|f| (0.0..=1.0).contains(&f))));
 }
-
-// ================================================================ last result
 
 #[test]
 fn last_result_is_stored_and_read_back() {
@@ -982,7 +948,6 @@ fn last_result_is_stored_and_read_back() {
         last, r,
         "health.last returns exactly what the scan returned"
     );
-    // a newer scan replaces it
     b.fx.populate_linux_system();
     let r2 = b.call("health.analyze", json!({})).unwrap();
     assert_ne!(r2["categories"], r["categories"]);
@@ -999,12 +964,9 @@ fn a_damaged_last_result_reads_as_never_scanned() {
         r#"{"score": "high"}"#,
     );
     assert_eq!(b.call("health.last", json!({})).unwrap(), Value::Null);
-    // and a scan simply overwrites it
     b.analyze();
     assert!(b.call("health.last", json!({})).unwrap().is_object());
 }
-
-// ================================================================ fix: only what is listed
 
 fn snapshot_files(paths: &[&Path]) -> Vec<Vec<u8>> {
     paths.iter().map(|p| fs::read(p).unwrap()).collect()
@@ -1035,15 +997,12 @@ fn fix_space_only_never_touches_cookies_startup_or_updates() {
         "{} < {junk_before}",
         p.removed_bytes
     );
-    // junk is gone ...
     assert!(!sys.old_tmp.exists());
     assert!(!chrome.cache.join("Cache/Cache_Data/data_0").exists());
-    // ... and everything else is byte-for-byte what it was
     assert_eq!(snapshot_files(&[&cookies, &history, &slack]), before);
     assert_eq!(query_i64(&cookies, "SELECT COUNT(*) FROM cookies"), 7);
     assert_eq!(b.procs.exit_requests(), Vec::<u32>::new());
     assert_eq!(b.mutating_calls(), Vec::<String>::new());
-    // a fresh result comes back and is stored
     let fresh = r.report.expect("fresh report");
     assert_eq!(cat_of(&fresh, CategoryId::Space).metric("bytes"), 0);
     assert_eq!(cat_of(&fresh, CategoryId::Security).metric("updates"), 3);
@@ -1068,7 +1027,6 @@ fn fix_privacy_only_removes_tracking_data_and_keeps_the_keep_list_and_all_junk()
     assert_eq!(p.status, PartStatus::Done, "{}", p.message);
     assert!(p.removed_rows > 0);
     assert_eq!(p.removed_files, 0);
-    // kept sites stay signed in: 3 google + 1 github
     assert_eq!(query_i64(&cookies, "SELECT COUNT(*) FROM cookies"), 4);
     assert_eq!(
         query_i64(
@@ -1086,7 +1044,6 @@ fn fix_privacy_only_removes_tracking_data_and_keeps_the_keep_list_and_all_junk()
         ),
         2
     );
-    // no junk file was touched
     assert!(chrome.cache.join("Cache/Cache_Data/data_0").exists());
     assert!(sys.old_tmp.exists() && sys.apt_deb.exists());
     assert!(chrome.data.join("Bookmarks").exists());
@@ -1118,7 +1075,6 @@ fn fix_privacy_and_space_raises_the_score() {
     assert!(after.score.unwrap() > before.score.unwrap() || before.score == Some(100));
     assert_eq!(cat_of(&after, CategoryId::Space).status, Status::Good);
     assert_eq!(cat_of(&after, CategoryId::Privacy).status, Status::Good);
-    // both parts write history entries labelled as coming from the health check
     let h = cleaner::history::list(&b.ctx, None);
     assert_eq!(h.len(), 2);
     assert!(h.iter().all(|e| e.source == cleaner::Source::Health));
@@ -1133,7 +1089,6 @@ fn fix_reports_a_running_browser_instead_of_touching_it() {
     let chrome = b.chrome();
     let cookies = chrome.data.join("Network/Cookies");
     let before = fs::read(&cookies).unwrap();
-    // The default is "skip": the browser is left alone and reported.
     let r = b.fix(json!({"privacy": true}));
     let p = part(&r, Part::Privacy);
     assert_eq!(p.status, PartStatus::Failed, "{}", p.message);
@@ -1145,12 +1100,10 @@ fn fix_reports_a_running_browser_instead_of_touching_it() {
         Vec::<u32>::new(),
         "nothing was asked to quit"
     );
-    // "ask" cannot be answered by the server: it behaves like "skip"
     let r = b.fix(json!({"privacy": true, "closeApps": "ask"}));
     assert_eq!(part(&r, Part::Privacy).blocked_apps, ["Google Chrome"]);
     assert_eq!(fs::read(&cookies).unwrap(), before);
 
-    // The retry the UI offers: close the browser (politely) and fix.
     let r = b.fix(json!({"privacy": true, "closeApps": "always"}));
     let p = part(&r, Part::Privacy);
     assert_eq!(p.status, PartStatus::Done, "{}", p.message);
@@ -1193,7 +1146,6 @@ fn fix_startup_disables_only_the_listed_valid_items() {
         .message
         .contains("no longer exists"));
     assert!(by("xdg:user:old.desktop").ok, "already off: nothing to do");
-    // on disk
     assert!(fs::read_to_string(&slack).unwrap().contains("Hidden=true"));
     assert_eq!(
         fs::read(&spotify).unwrap(),
@@ -1207,7 +1159,6 @@ fn fix_startup_disables_only_the_listed_valid_items() {
         Vec::<u32>::new(),
         "processes are not stopped here"
     );
-    // the fresh result no longer offers slack
     let fresh = r.report.unwrap();
     let Finding::Startup { items } = &cat_of(&fresh, CategoryId::Speed).findings[0] else {
         panic!()
@@ -1267,7 +1218,6 @@ fn fix_sleep_puts_only_listed_background_apps_to_sleep() {
             by(id)
         );
     }
-    // only Spotify's process was asked to quit, only its startup item was switched off
     assert_eq!(b.procs.exit_requests(), vec![101]);
     assert!(fs::read_to_string(user.join("spotify.desktop"))
         .unwrap()
@@ -1345,7 +1295,6 @@ fn fix_runs_the_parts_in_a_fixed_order_and_each_part_on_its_own() {
             Part::Updates
         ]
     );
-    // (the fake machine runs Firefox and Slack, so the cleaner leaves their data alone: partial)
     for p in &r.parts {
         assert_ne!(p.status, PartStatus::Failed, "{p:?}");
         assert_ne!(p.status, PartStatus::NotRun, "{p:?}");
@@ -1388,8 +1337,6 @@ fn fix_progress_names_each_part() {
     assert!(pos("Deleting junk files") < pos("Re-checking"));
 }
 
-// ================================================================ fix: cancellation
-
 #[test]
 fn a_cancelled_fix_stops_between_parts_and_forgets_the_stale_result() {
     let b = speed_bed();
@@ -1404,7 +1351,6 @@ fn a_cancelled_fix_stops_between_parts_and_forgets_the_stale_result() {
     let token = CancelToken::new();
     let t2 = token.clone();
     let job = Job::new(token, move |e| {
-        // The user presses Cancel as the third part begins.
         if e.message.as_deref() == Some("Switching off startup items") {
             t2.cancel();
         }
@@ -1425,7 +1371,6 @@ fn a_cancelled_fix_stops_between_parts_and_forgets_the_stale_result() {
     assert_ne!(part(&r, Part::Space).status, PartStatus::NotRun);
     assert_eq!(part(&r, Part::Startup).status, PartStatus::Partial);
     assert_eq!(part(&r, Part::Sleep).status, PartStatus::NotRun);
-    // the first two parts really happened, the rest did not
     assert!(!sys.old_tmp.exists());
     assert_eq!(
         query_i64(
@@ -1457,12 +1402,9 @@ fn a_fix_cancelled_before_it_starts_changes_nothing() {
     assert!(r.cancelled && r.report.is_none());
     assert!(r.parts.iter().all(|p| p.status == PartStatus::NotRun));
     assert!(sys.old_tmp.exists());
-    // through the dispatcher a pre-cancelled call is refused outright
     let e = dispatch(&b.ctx, "health.fix", json!({"space": true}), &job).unwrap_err();
     assert_eq!(e.code, ErrorCode::Cancelled);
 }
-
-// ================================================================ parameter validation
 
 #[test]
 fn fix_needs_something_to_do_and_rejects_unknown_or_oversized_input() {
@@ -1510,7 +1452,6 @@ fn nothing_is_modified_by_analysis() {
     script_apt(&b.mock);
     let root = b._tmp.path().to_path_buf();
     let strip = |mut m: std::collections::BTreeMap<String, String>| {
-        // our own bookkeeping files are the only allowed change
         m.retain(|k, _| !k.starts_with("data/"));
         m
     };

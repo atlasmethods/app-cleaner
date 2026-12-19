@@ -1,4 +1,4 @@
-//! Abstraction over spawning external commands so features are unit-testable.
+// Abstraction over spawning external commands so features are unit-testable.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -9,7 +9,6 @@ use crate::error::{ApiError, Result};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CmdOutput {
-    /// Exit code (-1 if terminated by a signal).
     pub status: i32,
     pub stdout: String,
     pub stderr: String,
@@ -40,7 +39,6 @@ pub trait CommandRunner: Send + Sync {
     fn which(&self, program: &str) -> Option<PathBuf>;
 }
 
-/// Runs real processes via `std::process`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemRunner;
 
@@ -91,15 +89,10 @@ impl CommandRunner for SystemRunner {
 struct MockState {
     calls: Vec<(String, Vec<String>)>,
     outputs: HashMap<String, std::result::Result<CmdOutput, ApiError>>,
-    /// Fallback per program when no exact `program args...` entry matches.
     program_outputs: HashMap<String, CmdOutput>,
     which: HashMap<String, PathBuf>,
 }
 
-/// Test double: records calls and returns scripted outputs keyed by program + args.
-///
-/// Clones share state, so a test can keep a clone to inspect calls after handing the
-/// runner to a `Ctx`.
 #[derive(Clone, Default)]
 pub struct MockRunner {
     state: Arc<Mutex<MockState>>,
@@ -117,7 +110,6 @@ impl MockRunner {
             .join(" ")
     }
 
-    /// Script the output for `program args...`. Also makes `which(program)` succeed.
     pub fn on(&self, program: &str, args: &[&str], output: CmdOutput) -> &Self {
         let mut s = self.state.lock().unwrap();
         s.outputs.insert(Self::key(program, args), Ok(output));
@@ -127,8 +119,6 @@ impl MockRunner {
         self
     }
 
-    /// Script the output for `program` with ANY arguments not scripted exactly (for commands
-    /// whose arguments contain random parts). Also makes `which(program)` succeed.
     pub fn on_any_args(&self, program: &str, output: CmdOutput) -> &Self {
         let mut s = self.state.lock().unwrap();
         s.program_outputs.insert(program.to_string(), output);
@@ -138,7 +128,6 @@ impl MockRunner {
         self
     }
 
-    /// Script an error for `program args...`.
     pub fn on_err(&self, program: &str, args: &[&str], err: ApiError) -> &Self {
         self.state
             .lock()
@@ -148,7 +137,6 @@ impl MockRunner {
         self
     }
 
-    /// Declare that `program` exists on PATH.
     pub fn with_program(&self, program: &str) -> &Self {
         self.state.lock().unwrap().which.insert(
             program.to_string(),
@@ -157,7 +145,6 @@ impl MockRunner {
         self
     }
 
-    /// All recorded calls as `(program, args)`.
     pub fn calls(&self) -> Vec<(String, Vec<String>)> {
         self.state.lock().unwrap().calls.clone()
     }

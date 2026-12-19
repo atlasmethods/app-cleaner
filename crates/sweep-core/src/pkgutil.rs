@@ -1,5 +1,4 @@
-//! Small helpers shared by the uninstall / software updater / driver updater features:
-//! package-name validation, tool-output cleanup and size / date parsing.
+// Small helpers shared by the uninstall / software updater / driver updater features
 
 use std::path::Path;
 use time::OffsetDateTime;
@@ -7,8 +6,6 @@ use walkdir::WalkDir;
 
 use crate::runner::CmdOutput;
 
-/// Package / application ids that are safe to hand to a package manager as an argument:
-/// no leading `-` (option injection), no whitespace or shell/path syntax.
 pub fn valid_pkg_name(s: &str) -> bool {
     let mut chars = s.chars();
     let Some(first) = chars.next() else {
@@ -20,7 +17,6 @@ pub fn valid_pkg_name(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._+-:@~".contains(c))
 }
 
-/// Remove a trailing `<email>` from a maintainer string: `Foo Bar <a@b.c>` -> `Foo Bar`.
 pub fn strip_email(s: &str) -> String {
     let t = s.trim();
     match t.find('<') {
@@ -29,8 +25,6 @@ pub fn strip_email(s: &str) -> String {
     }
 }
 
-/// Parse `1.5 MB`, `12 kB`, `3.2 MiB`, `250MB` (also with a no-break space).
-/// `SI` units (kB, MB, GB) are 1000-based, `KiB`/`MiB`/`GiB` 1024-based.
 pub fn parse_human_size(s: &str) -> Option<u64> {
     let t = s.trim();
     let split = t
@@ -55,7 +49,6 @@ pub fn parse_human_size(s: &str) -> Option<u64> {
     (v.is_finite() && v >= 0.0).then_some(v as u64)
 }
 
-/// `1536` -> `1.5 KB` (for messages).
 pub fn human_bytes(b: u64) -> String {
     const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = b as f64;
@@ -71,7 +64,6 @@ pub fn human_bytes(b: u64) -> String {
     }
 }
 
-/// `1700000000` -> `2023-11-14`.
 pub fn date_from_unix(secs: i64) -> Option<String> {
     let d = OffsetDateTime::from_unix_timestamp(secs).ok()?.date();
     Some(format!(
@@ -82,7 +74,6 @@ pub fn date_from_unix(secs: i64) -> Option<String> {
     ))
 }
 
-/// `20240131` -> `2024-01-31` (Windows `InstallDate`); anything else -> `None`.
 pub fn date_from_yyyymmdd(s: &str) -> Option<String> {
     let s = s.trim();
     if s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()) {
@@ -95,7 +86,6 @@ pub fn date_from_yyyymmdd(s: &str) -> Option<String> {
     None
 }
 
-/// Total size in bytes of a file or directory tree (symlinks are not followed).
 pub fn path_size(p: &Path) -> u64 {
     WalkDir::new(p)
         .follow_links(false)
@@ -107,8 +97,6 @@ pub fn path_size(p: &Path) -> u64 {
         .sum()
 }
 
-/// A short human-readable summary of a finished command: the last few meaningful lines
-/// of stderr (or stdout when stderr is empty), capped in length.
 pub fn summarize(out: &CmdOutput) -> String {
     let src = if out.stderr.trim().is_empty() {
         &out.stdout
@@ -128,8 +116,6 @@ pub fn summarize(out: &CmdOutput) -> String {
     s
 }
 
-/// Split at `\n`, and for each line keep only what follows the last `\r` (progress
-/// spinners overwrite themselves with carriage returns). Strips a UTF-8 BOM.
 pub fn clean_terminal_lines(s: &str) -> Vec<String> {
     let s = s.strip_prefix('\u{feff}').unwrap_or(s);
     s.split('\n')

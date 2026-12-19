@@ -1,9 +1,4 @@
-/**
- * One `call()` API for both runtimes:
- *  - Tauri desktop: IPC commands `api_call` / `api_cancel` with a progress Channel.
- *  - Browser: `POST /api/call` returning an NDJSON stream (progress lines, then exactly
- *    one result or error line), authenticated with the per-launch token.
- */
+// One `call()` API for both runtimes
 import type { ApiErrorBody, ClientErrorCode, ErrorCode, ProgressEvent, WireMessage } from '../api/types';
 
 export interface CallOptions {
@@ -14,7 +9,6 @@ export interface CallOptions {
 export const UNREACHABLE_MESSAGE =
   'The ClearSweep background service is not reachable. It may have been closed or stopped. Start it again (run `clearsweep ui` or reopen the app), then retry.';
 
-/** Error thrown by `call()`; `code` mirrors the Rust `ErrorCode`. */
 export class ApiCallError extends Error {
   readonly code: ErrorCode | ClientErrorCode;
   constructor(code: ErrorCode | ClientErrorCode, message: string) {
@@ -43,12 +37,9 @@ export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-// ---------------------------------------------------------------- token
-
 const TOKEN_KEY = 'clearsweep.token';
 let memoryToken: string | null = null;
 
-/** Read `?t=` from the URL, remember it for this tab, and strip it from the address bar. */
 export function initToken(): void {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
@@ -58,7 +49,6 @@ export function initToken(): void {
   try {
     window.sessionStorage.setItem(TOKEN_KEY, t);
   } catch {
-    /* storage unavailable: keep the in-memory copy */
   }
   url.searchParams.delete('t');
   window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
@@ -73,17 +63,13 @@ export function getToken(): string | null {
   }
 }
 
-/** Test helper. */
 export function _resetTokenForTests(): void {
   memoryToken = null;
 }
 
-// ---------------------------------------------------------------- auth state
-
 let authRequired = false;
 const authListeners = new Set<() => void>();
 
-/** True once the server rejected our token (missing, stale or from another launch). */
 export function isAuthRequired(): boolean {
   return authRequired;
 }
@@ -99,18 +85,11 @@ function setAuthRequired(v: boolean): void {
   authListeners.forEach((l) => l());
 }
 
-/** Test helper. */
 export function _resetAuthForTests(): void {
   authRequired = false;
   authListeners.clear();
 }
 
-// ---------------------------------------------------------------- NDJSON
-
-/**
- * Read an NDJSON byte stream and invoke `onMessage` for every complete line, however the
- * bytes are chunked. A trailing line without `\n` is still delivered at end of stream.
- */
 export async function readNdjson(
   body: ReadableStream<Uint8Array>,
   onMessage: (m: WireMessage) => void,
@@ -134,7 +113,6 @@ export async function readNdjson(
     try {
       chunk = await reader.read();
     } catch (e) {
-      // A dropped connection surfaces as a TypeError ("network error"); an abort stays an abort.
       if (e instanceof TypeError) throw new ApiCallError('Unreachable', UNREACHABLE_MESSAGE);
       throw e;
     }
@@ -151,14 +129,13 @@ export async function readNdjson(
   flushLine(buf);
 }
 
-/** Drive a call response stream to completion: progress → callback, result → value, error → throw. */
 export async function consumeCallStream<T>(
   body: ReadableStream<Uint8Array>,
   onProgress?: (e: ProgressEvent) => void,
 ): Promise<T> {
   let outcome: { ok: true; value: T } | { ok: false; error: ApiCallError } | null = null;
   await readNdjson(body, (m) => {
-    if (outcome) return; // exactly one terminal line is expected; ignore anything after
+    if (outcome) return;
     switch (m.type) {
       case 'progress': {
         const { type: _type, ...ev } = m;
@@ -173,14 +150,11 @@ export async function consumeCallStream<T>(
         break;
     }
   });
-  // A stream that ends without a result line means the server went away mid-call.
   if (!outcome) throw new ApiCallError('Unreachable', `The connection was lost before the call finished. ${UNREACHABLE_MESSAGE}`);
   const o = outcome as { ok: true; value: T } | { ok: false; error: ApiCallError };
   if (o.ok) return o.value;
   throw o.error;
 }
-
-// ---------------------------------------------------------------- call
 
 function newCallId(): string {
   return globalThis.crypto.randomUUID();
@@ -229,7 +203,6 @@ function authHeaders(): Record<string, string> {
 async function callHttp<T>(callId: string, method: string, params: unknown, opts: CallOptions): Promise<T> {
   const controller = new AbortController();
   const onAbort = () => {
-    // Ask the server to stop the job, then drop the connection.
     void fetch('/api/cancel', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -248,7 +221,6 @@ async function callHttp<T>(callId: string, method: string, params: unknown, opts
         signal: controller.signal,
       });
     } catch (e) {
-      // fetch() rejects with a TypeError when nothing answers (server stopped, connection refused).
       if (e instanceof TypeError) throw new ApiCallError('Unreachable', UNREACHABLE_MESSAGE);
       throw e;
     }
@@ -271,9 +243,6 @@ async function callHttp<T>(callId: string, method: string, params: unknown, opts
   }
 }
 
-// ---------------------------------------------------------------- heartbeat
-
-/** Browser mode only: lets the server exit once the tab is closed. Returns a stop function. */
 export function startHeartbeat(intervalMs = 5000): () => void {
   if (isTauri()) return () => undefined;
   const beat = () => {
@@ -285,7 +254,6 @@ export function startHeartbeat(intervalMs = 5000): () => void {
   };
   beat();
   const id = setInterval(beat, intervalMs);
-  // A hidden tab's timers may be throttled to one per minute: beat as soon as it is shown again.
   const onVisible = () => {
     if (document.visibilityState === 'visible') beat();
   };

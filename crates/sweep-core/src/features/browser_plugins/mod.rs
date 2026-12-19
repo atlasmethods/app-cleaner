@@ -1,20 +1,4 @@
-//! Browser plugins: list, enable, disable and remove browser extensions.
-//!
-//! Methods:
-//! - `browser_plugins.list`: extensions, themes, apps and dictionaries of Chrome, Chromium,
-//!   Edge, Brave, Opera, Vivaldi and Firefox, per profile.
-//! - `browser_plugins.set_enabled { id, enabled }` and `browser_plugins.remove { id }`: the
-//!   browser must be closed (otherwise it would overwrite the change on exit), the item is
-//!   looked up again on the server, and a backup goes to `<data>/backups/plugins-<ts>/`
-//!   first.
-//!
-//! - `browser_plugins.restore_backup { id }`: put a removed add-on back from its
-//!   `plugins-<ts>` backup (see [`restore`]); the browser must be closed and nothing is
-//!   overwritten.
-//!
-//! Chromium: only entries in the plain `Preferences` file are edited. Extension settings in
-//! `Secure Preferences` are protected by HMACs and are never touched (`canDisable: false`
-//! plus a note). Firefox: `extensions.json` and `addonStartup.json.lz4` are edited together.
+// Browser plugins: list, enable, disable and remove browser extensions.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -39,7 +23,6 @@ pub mod restore;
 #[cfg(test)]
 mod tests;
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "browser_plugins.list",
     "browser_plugins.set_enabled",
@@ -57,7 +40,6 @@ pub fn register(r: &mut Registry) {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plugin {
-    /// `browser:profile:extensionId`
     pub id: String,
     pub browser: String,
     pub browser_label: String,
@@ -69,7 +51,6 @@ pub struct Plugin {
     pub version: String,
     pub description: String,
     pub enabled: bool,
-    /// `extension`, `theme`, `app`, `plugin`, `dictionary` or `locale`.
     #[serde(rename = "type")]
     pub kind: String,
     pub install_location: String,
@@ -77,7 +58,6 @@ pub struct Plugin {
     pub can_remove: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// The browser is running right now (changes need it closed).
     pub running: bool,
 }
 
@@ -180,10 +160,8 @@ fn running_error(def: &BrowserDef) -> ApiError {
     ))
 }
 
-/// One browser profile on disk.
 pub struct ProfileRef {
     pub def: &'static BrowserDef,
-    /// Stable label used in ids (`Default`, `Profile 1`, `abc.default-release`...).
     pub label: String,
     pub dir: PathBuf,
 }
@@ -286,8 +264,6 @@ fn list_handler(ctx: &Ctx, _params: Value, job: &Job) -> Result<Value> {
     Ok(serde_json::to_value(list_all(ctx))?)
 }
 
-// ---------------------------------------------------------------- id handling
-
 #[derive(Deserialize)]
 struct IdParams {
     id: String,
@@ -299,7 +275,6 @@ struct SetParams {
     enabled: bool,
 }
 
-/// `browser:profile:ext` -> the profile and the plugin, freshly listed.
 fn resolve(ctx: &Ctx, id: &str) -> Result<(ProfileRef, Plugin, bool)> {
     let (browser, rest) = id
         .split_once(':')
@@ -321,8 +296,6 @@ fn resolve(ctx: &Ctx, id: &str) -> Result<(ProfileRef, Plugin, bool)> {
         .ok_or_else(|| ApiError::not_found("that add-on no longer exists"))?;
     Ok((p, plugin, running))
 }
-
-// ---------------------------------------------------------------- set_enabled
 
 fn set_enabled_handler(ctx: &Ctx, params: Value, _job: &Job) -> Result<Value> {
     let p: SetParams = serde_json::from_value(params)?;
@@ -425,9 +398,6 @@ fn stage_tree(b: &mut Backup, src: &Path) -> Result<()> {
     Ok(())
 }
 
-// ---------------------------------------------------------------- remove
-
-/// Delete a file, or a directory tree, below `base` through [`SafeDeleter`].
 pub fn remove_tree(ctx: &Ctx, base: &Path, target: &Path) -> Result<()> {
     let d = SafeDeleter::new(&ctx.env, base, ExcludeSet::empty())?;
     let meta = fs::symlink_metadata(target)?;

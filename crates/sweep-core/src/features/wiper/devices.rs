@@ -1,5 +1,4 @@
-//! Block devices and mounts read from sysfs / `/proc` (all paths go through
-//! [`Env::sys_path`], so tests can build a fake machine).
+// Block devices and mounts read from sysfs / `/proc` (all paths go through [`Env::sys_path`], so tests can build a fake machine).
 
 use serde::Serialize;
 use std::fs;
@@ -7,21 +6,16 @@ use std::path::{Path, PathBuf};
 
 use crate::ctx::Env;
 
-/// Device name prefixes of real disks. Loop, RAM, zram, device-mapper, md and optical
-/// devices are deliberately not listed: they are never offered for a whole-drive wipe.
 const DISK_PREFIXES: &[&str] = &["sd", "hd", "vd", "xvd", "nvme", "mmcblk"];
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Partition {
-    /// `major:minor` from sysfs; how mounts are matched when the mount source is not a
-    /// device path (`/dev/root`).
     #[serde(skip)]
     pub majmin: Option<String>,
     pub name: String,
     pub device: String,
     pub size_bytes: u64,
-    /// Kernel devices stacked on top of this partition (LVM, dm-crypt, md).
     pub holders: Vec<String>,
 }
 
@@ -31,7 +25,6 @@ pub struct BlockDevice {
     #[serde(skip)]
     pub majmin: Option<String>,
     pub name: String,
-    /// `/dev/sdb` (under the environment's root).
     pub device: String,
     pub size_bytes: u64,
     pub removable: bool,
@@ -59,7 +52,6 @@ fn names_in(dir: &Path) -> Vec<String> {
     v
 }
 
-/// Whole disks known to sysfs, with their partitions.
 pub fn list_block_devices(env: &Env) -> Vec<BlockDevice> {
     let base = env.sys_path("/sys/block");
     let mut out = Vec::new();
@@ -110,7 +102,6 @@ pub struct MountEntry {
     pub fs: String,
 }
 
-/// `\040` style octal escapes used by `/proc/mounts` (space, tab, newline, backslash).
 fn unescape(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -146,16 +137,13 @@ pub fn parse_mounts(text: &str) -> Vec<MountEntry> {
         .collect()
 }
 
-/// One line of `/proc/self/mountinfo`, reduced to what matching needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MountInfo {
-    /// `major:minor` of the device backing the mount.
     pub majmin: String,
     pub mount: String,
     pub fs: String,
 }
 
-/// `36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3 /dev/root rw,errors=continue`
 pub fn parse_mountinfo(text: &str) -> Vec<MountInfo> {
     text.lines()
         .filter_map(|l| {
@@ -175,7 +163,6 @@ pub fn read_mountinfo(env: &Env) -> Vec<MountInfo> {
         .unwrap_or_default()
 }
 
-/// Devices listed in `/proc/swaps` (first column, header skipped).
 pub fn parse_swaps(text: &str) -> Vec<String> {
     text.lines()
         .skip(1)
@@ -195,17 +182,14 @@ pub fn read_swaps(env: &Env) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Resolve a `/dev/disk/by-uuid/...` style source to the device node it points at.
 fn resolve(source: &str) -> PathBuf {
     fs::canonicalize(source).unwrap_or_else(|_| PathBuf::from(source))
 }
 
-/// Does mount/swap `source` refer to the device node `dev`?
 pub fn source_is(source: &str, dev: &str) -> bool {
     source == dev || resolve(source) == resolve(dev)
 }
 
-/// Whole-disk device path holding the partition/device `source` (`/dev/sda1` -> `/dev/sda`).
 pub fn whole_disk_of(devices: &[BlockDevice], source: &str) -> Option<String> {
     devices
         .iter()
@@ -216,15 +200,11 @@ pub fn whole_disk_of(devices: &[BlockDevice], source: &str) -> Option<String> {
         .map(|d| d.device.clone())
 }
 
-/// What is using a device right now.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
-    /// Mount points of the disk or any of its partitions.
     pub mounts: Vec<String>,
-    /// Swap is active on the disk or one of its partitions.
     pub swap: bool,
-    /// Stacked kernel devices (LVM, dm-crypt, md RAID) using it.
     pub holders: Vec<String>,
 }
 
@@ -234,9 +214,6 @@ impl Usage {
     }
 }
 
-/// What uses `dev` (the disk itself or any of its partitions). Mounts are matched by
-/// device path AND by `major:minor` (`/proc/self/mountinfo`), so a root filesystem
-/// reported as `/dev/root` or through an unresolvable alias is still recognised.
 pub fn usage_of(
     dev: &BlockDevice,
     mounts: &[MountEntry],

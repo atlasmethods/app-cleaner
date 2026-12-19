@@ -1,20 +1,4 @@
-//! File categories used by the disk analyzer, decided by extension only.
-//!
-//! The table below is the single source of truth (matching is ASCII case-insensitive on
-//! the part after the last dot; a leading-dot name such as `.jpg` has no extension):
-//!
-//! | category     | extensions |
-//! |--------------|------------|
-//! | `pictures`   | jpg jpeg jpe jfif png gif bmp tif tiff webp heic heif avif svg ico psd xcf raw cr2 cr3 nef arw dng orf rw2 |
-//! | `music`      | mp3 flac wav aac m4a ogg oga opus wma aiff aif mid midi ape alac amr |
-//! | `documents`  | doc docx dot dotx odt rtf txt md pdf xls xlsx ods csv ppt pptx odp epub mobi tex pages numbers key djvu xps |
-//! | `video`      | mp4 m4v mkv avi mov wmv flv webm mpg mpeg 3gp ogv m2ts vob |
-//! | `compressed` | zip rar 7z tar gz tgz bz2 tbz2 xz txz zst lz lzma cab iso dmg |
-//! | `email`      | eml msg pst ost mbox emlx olm |
-//! | `other`      | everything else (including files without an extension) |
-//!
-//! `ts` is deliberately not a video extension (TypeScript is far more common), and `img`
-//! is not an archive (too generic).
+// File categories used by the disk analyzer, decided by extension only.
 
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
@@ -82,7 +66,6 @@ const COMPRESSED: &[&str] = &[
 ];
 const EMAIL: &[&str] = &["eml", "msg", "pst", "ost", "mbox", "emlx", "olm"];
 
-/// Category of a file name / path.
 pub fn classify(name: &OsStr) -> Category {
     let Some(ext) = Path::new(name).extension().and_then(OsStr::to_str) else {
         return Category::Other;

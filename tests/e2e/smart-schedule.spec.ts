@@ -1,8 +1,4 @@
-/**
- * Smart Cleaning settings, Run at startup, Scheduled cleaning and About against a throwaway
- * machine: real files under a temp HOME, fake `systemctl` / `crontab` / `xdg-open` executables.
- * Runs at 380 and 320 px.
- */
+// Smart Cleaning settings, Run at startup, Scheduled cleaning and About against a throwaway machine: real files under a temp HOME
 import { test as base, expect, type Page } from '@playwright/test';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -54,8 +50,6 @@ function timerFiles(m: ScheduleMachine): string[] {
   return existsSync(m.unitDir) ? readdirSync(m.unitDir).filter((f) => f.endsWith('.timer')) : [];
 }
 
-// ---------------------------------------------------------------- Smart Cleaning
-
 test.describe('Smart Cleaning settings', () => {
   test('every control persists across a reload', async ({ page, boot }) => {
     const m = await boot();
@@ -80,7 +74,6 @@ test.describe('Smart Cleaning settings', () => {
     await page.getByTestId('smart-interval').selectOption('360');
     await fits(page);
 
-    // The server has it all.
     await expect
       .poll(async () => (await callApi<{ smart: Record<string, unknown> }>(m.server, 'settings.get')).smart)
       .toEqual({
@@ -119,13 +112,10 @@ test.describe('Smart Cleaning settings', () => {
   test('the agent status is "not running" when nothing runs the agent', async ({ page, boot }) => {
     const m = await boot();
     await openSettings(page, m);
-    // The UI line is covered above; the API agrees.
     const status = await callApi<{ running: boolean }>(m.server, 'smart_cleaning.status');
     expect(status.running).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------- Startup & Background
 
 test.describe('Startup & Background', () => {
   test('Run at startup installs and removes the autostart entry; Close to tray is desktop only', async ({ page, boot }) => {
@@ -153,8 +143,6 @@ test.describe('Startup & Background', () => {
     await expect.poll(() => existsSync(entry)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------- Language and About
 
 test.describe('Language and About', () => {
   test('render, and Open data folder launches the file manager', async ({ page, boot }) => {
@@ -186,8 +174,6 @@ test.describe('Language and About', () => {
   });
 });
 
-// ---------------------------------------------------------------- Scheduled cleaning
-
 test.describe('Scheduled cleaning', () => {
   test('add, edit, disable, run now and delete a schedule, with the systemd units on disk', async ({ page, boot }) => {
     const m = await boot();
@@ -200,7 +186,6 @@ test.describe('Scheduled cleaning', () => {
     await expect(page.getByTestId('schedules-backend')).toContainText('systemd user timers');
     await expect(page.getByText('No schedules yet')).toBeVisible();
 
-    // Add: weekly on Monday and Wednesday at 03:00.
     await page.getByTestId('schedule-add').click();
     await expect(page.getByTestId('schedule-sheet')).toBeVisible();
     await page.getByTestId('schedule-name').fill('Nightly');
@@ -224,7 +209,6 @@ test.describe('Scheduled cleaning', () => {
     expect(m.log()).toContain(`systemctl --user enable --now clearsweep-${id}.timer`);
     await fits(page);
 
-    // A second schedule cannot reuse the name.
     await page.getByTestId('schedule-add').click();
     await page.getByTestId('schedule-name').fill('nightly');
     await page.getByTestId('schedule-save').click();
@@ -233,7 +217,6 @@ test.describe('Scheduled cleaning', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('schedule-sheet')).toHaveCount(0);
 
-    // Edit: Friday too, at 04:15.
     await page.getByTestId(`schedule-edit-${id}`).click();
     await expect(page.getByTestId('schedule-name')).toHaveValue('Nightly');
     await page.getByTestId('schedule-weekday-5').click();
@@ -244,14 +227,12 @@ test.describe('Scheduled cleaning', () => {
     expect(readFileSync(timerPath, 'utf8')).toContain('OnCalendar=Mon,Wed,Fri *-*-* 04:15:00');
     expect(m.log()).toContain(`systemctl --user restart clearsweep-${id}.timer`);
 
-    // Disable and enable.
     await page.getByTestId(`schedule-toggle-${id}`).click();
     await expect(page.getByTestId(`schedule-toggle-${id}`)).toHaveAttribute('aria-checked', 'false');
     expect(m.log()).toContain(`systemctl --user disable --now clearsweep-${id}.timer`);
     await page.getByTestId(`schedule-toggle-${id}`).click();
     await expect(page.getByTestId(`schedule-toggle-${id}`)).toHaveAttribute('aria-checked', 'true');
 
-    // Run now: the Chrome cache goes, the result is shown and survives a reload.
     expect(existsSync(m.chromeCacheFile)).toBe(true);
     await page.getByTestId(`schedule-run-${id}`).click();
     await expect(page.getByTestId('schedules-note')).toContainText('Nightly: cleaned 300 KB');
@@ -263,7 +244,6 @@ test.describe('Scheduled cleaning', () => {
     expect(history[0]!.source).toBe('scheduled');
     await fits(page);
 
-    // Delete needs a confirmation and removes every file.
     await page.getByTestId(`schedule-delete-${id}`).click();
     await expect(page.getByRole('dialog')).toContainText('Delete "Nightly"?');
     await page.getByRole('button', { name: 'Cancel' }).click();
@@ -277,7 +257,6 @@ test.describe('Scheduled cleaning', () => {
   });
 
   test('falls back to crontab without a systemd user manager and keeps the other lines', async ({ page, boot }) => {
-    // Only `crontab` on PATH: no systemctl at all.
     const m = await boot({
       tools: ['crontab'],
       setup: (mm) => {
@@ -299,7 +278,6 @@ test.describe('Scheduled cleaning', () => {
     expect(existsSync(m.unitDir)).toBe(false);
     await fits(page);
 
-    // Deleting restores the original crontab.
     await page.getByRole('button', { name: 'Delete' }).click();
     await page.getByTestId('confirm-sheet-confirm').click();
     await expect(page.getByText('No schedules yet')).toBeVisible();
@@ -342,7 +320,6 @@ test.describe('Scheduled cleaning', () => {
     await expect(page.getByText('On day 15 of every month at 03:00')).toBeVisible();
     await expect(page.getByText('Every hour, 20 minutes past')).toBeVisible();
     await expect(page.getByText('Every time you log in')).toBeVisible();
-    // On-login schedules are autostart entries; the others are timers.
     expect(readdirSync(m.autostartDir).filter((f) => f.startsWith('clearsweep-schedule-'))).toHaveLength(1);
     expect(timerFiles(m)).toHaveLength(2);
     const timers = timerFiles(m).map((f) => readFileSync(path.join(m.unitDir, f), 'utf8'));

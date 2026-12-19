@@ -1,3 +1,4 @@
+// Fix result card for the home page.
 import type { ReactNode } from 'react';
 import { CircleAlert, CircleCheck, CircleSlash, TriangleAlert } from 'lucide-react';
 import type { FixReport, PartStatus } from '../../api/health';
@@ -13,14 +14,12 @@ const ICON = {
 
 interface Props {
   result: FixReport;
-  /** Score before the fix and after it (the fresh re-scan). */
   before: number | null;
   after: number | null;
   onCloseAndFix: () => void;
   busy: boolean;
 }
 
-/** The outcome of "Fix all": new score, a "What was done" list, and the running-browser retry. */
 export function FixResultCard({ result, before, after, onCloseAndFix, busy }: Props) {
   const blocked = blockedBrowsers(result);
   const canRetry = retryParams(result) !== null;

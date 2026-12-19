@@ -1,3 +1,4 @@
+// Disk analyzer view helpers: category and folder bars.
 import type { CategoryTotals, FileCategory, TreeChild } from '../api/disk_analyzer';
 import { FILE_CATEGORIES } from '../api/disk_analyzer';
 
@@ -16,7 +17,6 @@ export interface CategoryBar {
   label: string;
   files: number;
   bytes: number;
-  /** Share of all analyzed bytes, 0..100 (one decimal). */
   percent: number;
 }
 
@@ -25,7 +25,6 @@ export function percentOf(part: number, whole: number): number {
   return Math.round(Math.min(100, Math.max(0, (part / whole) * 100)) * 10) / 10;
 }
 
-/** Categories that have files, biggest first (ties keep the fixed category order). */
 export function categoryBars(totals: CategoryTotals): CategoryBar[] {
   const total = FILE_CATEGORIES.reduce((s, c) => s + totals[c].bytes, 0);
   return FILE_CATEGORIES.map((c, i) => ({ i, c }))
@@ -45,9 +44,7 @@ export function categoryBars(totals: CategoryTotals): CategoryBar[] {
 }
 
 export interface FolderBar extends TreeChild {
-  /** Share of the parent folder, 0..100. */
   percent: number;
-  /** Bar length relative to the biggest sibling, 0..100 (keeps small folders visible). */
   width: number;
 }
 
@@ -64,14 +61,9 @@ const SEP = /[\\/]+/;
 
 export interface Crumb {
   label: string;
-  /** Path to pass to `tree`; `null` = the top level of a multi-folder scan. */
   path: string | null;
 }
 
-/**
- * Breadcrumb trail from the scanned root down to `path`. With several roots a leading
- * "All" crumb leads back to the virtual top level. The root crumb shows the full root path.
- */
 export function breadcrumbs(path: string | null, roots: readonly string[]): Crumb[] {
   const crumbs: Crumb[] = [];
   if (roots.length > 1) crumbs.push({ label: 'All', path: null });
@@ -96,7 +88,6 @@ function isWithin(path: string, root: string): boolean {
   return path === root || path === r || path.startsWith(`${r}/`) || path.startsWith(`${r}\\`);
 }
 
-/** Split `/a/b/c.txt` into folder and file name (handles both separators). */
 export function splitPath(path: string): { dir: string; name: string } {
   const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
   return i < 0 ? { dir: '', name: path } : { dir: path.slice(0, i) || path.slice(0, i + 1), name: path.slice(i + 1) };

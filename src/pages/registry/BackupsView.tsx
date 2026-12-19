@@ -1,3 +1,4 @@
+// Backups view for the registry page.
 import { ArrowLeft, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { BackupInfo, RestoreOutcome } from '../../api/registry_cleaner';
@@ -16,7 +17,6 @@ interface Props {
   onBack: () => void;
 }
 
-/** Backups made before fixes: restore or delete them. */
 export function BackupsView({ onBack }: Props) {
   const list = useCall<BackupInfo[]>('registry_cleaner.list_backups');
   const restore = useCall<RestoreOutcome, { id: string }>('registry_cleaner.restore_backup');

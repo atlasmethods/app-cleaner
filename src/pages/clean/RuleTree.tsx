@@ -1,3 +1,4 @@
+// Rule tree for the clean page.
 import { ChevronDown, ChevronRight, TriangleAlert } from 'lucide-react';
 import type { CategoryInfo, GroupInfo, RuleInfo } from '../../api/cleaner';
 import { Card } from '../../components/Card';
@@ -13,7 +14,6 @@ interface Props {
   onToggleExpand: (group: string) => void;
 }
 
-/** Category > group > rule selection tree. */
 export function RuleTree({ categories, selected, expanded, onToggleRule, onToggleGroup, onToggleExpand }: Props) {
   return (
     <div className="flex flex-col gap-3" data-testid="rule-tree">

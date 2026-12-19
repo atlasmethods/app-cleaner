@@ -1,3 +1,4 @@
+// Disk Analyzer, Duplicate Finder and Drive Wiper.
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
@@ -15,9 +16,6 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, noHorizontalScroll, test, type ServerInfo } from './fixtures';
 
-// Disk Analyzer, Duplicate Finder and Drive Wiper. Every test builds its own files in a
-// throwaway directory next to the sandbox (never under the sandbox's home/root/data,
-// which `sandbox` resets), and only deletes what it created.
 test.skip(process.platform !== 'linux', 'the fixtures use Linux paths');
 
 function workdir(server: ServerInfo, name: string): string {
@@ -41,8 +39,6 @@ async function openTool(page: Page, id: string): Promise<void> {
   await expect(page.getByTestId(`page-${id}`)).toBeVisible();
 }
 
-// ---------------------------------------------------------------- Disk Analyzer
-
 test.describe('disk analyzer', () => {
   test('analyze a folder, browse a category, delete a file from disk', async ({ app, server }) => {
     const dir = workdir(server, 'disk');
@@ -54,7 +50,6 @@ test.describe('disk analyzer', () => {
       put(path.join(dir, 'docs/report.pdf'), Buffer.alloc(500, 'e'));
       put(path.join(dir, 'docs/notes.txt'), Buffer.alloc(100, 'f'));
       put(path.join(dir, 'data.bin'), Buffer.alloc(40, 'g'));
-      // A symlink loop must not hang or double count.
       symlinkSync(dir, path.join(dir, 'pics/loop'));
 
       await openTool(app, 'disk');
@@ -65,7 +60,6 @@ test.describe('disk analyzer', () => {
       await app.getByTestId('btn-disk-analyze').click();
 
       await expect(app.getByTestId('disk-categories')).toBeVisible();
-      // 3000+1000 pictures, 8000 music, 20000 video, 600 documents, 40 other = 32640
       await expect(app.getByTestId('disk-summary')).toContainText('7 files');
       await expect(app.getByTestId('disk-cat-video-bytes')).toHaveText('19.5 KB');
       await expect(app.getByTestId('disk-cat-video-pct')).toHaveText('61.3%');
@@ -79,7 +73,6 @@ test.describe('disk analyzer', () => {
       expect(order).toEqual(['disk-cat-video', 'disk-cat-music', 'disk-cat-pictures', 'disk-cat-documents', 'disk-cat-other']);
       await fits(app);
 
-      // category -> file list, sorted by size
       await app.getByTestId('disk-cat-pictures').click();
       await expect(app.getByTestId('disk-file-photo1.jpg')).toBeVisible();
       await expect(app.getByTestId('disk-size-photo1.jpg')).toHaveText('2.9 KB');
@@ -89,7 +82,6 @@ test.describe('disk analyzer', () => {
       await expect(app.getByTestId('disk-files-count')).toHaveText('2 files');
       await fits(app);
 
-      // delete photo2.png only
       await app.getByTestId('disk-check-photo2.png').check();
       await app.getByTestId('btn-disk-delete').click();
       await expect(app.getByTestId('confirm-sheet')).toContainText('1000 B will be permanently deleted');
@@ -101,7 +93,6 @@ test.describe('disk analyzer', () => {
       expect(existsSync(path.join(dir, 'pics/photo1.jpg'))).toBe(true);
       expect(existsSync(path.join(dir, 'music/song.mp3'))).toBe(true);
 
-      // the category bars reflect it without a rescan
       await app.getByTestId('disk-files-back').click();
       await expect(app.getByTestId('disk-cat-pictures-files')).toHaveText('1 file');
       await expect(app.getByTestId('disk-summary')).toContainText('6 files');
@@ -138,10 +129,8 @@ test.describe('disk analyzer', () => {
       await app.getByTestId('disk-folder-inner').click();
       await expect(app.getByTestId('disk-crumbs')).toContainText('inner');
       await fits(app);
-      // a crumb jumps back up
       await app.getByTestId('disk-crumb-1').click();
       await expect(app.getByTestId('disk-folder-inner')).toBeVisible();
-      // list the files directly from a folder
       await app.getByTestId('disk-folder-inner').click();
       await app.getByTestId('disk-folder-files').click();
       await expect(app.getByTestId('disk-file-a.bin')).toBeVisible();
@@ -162,8 +151,6 @@ test.describe('disk analyzer', () => {
       await app.getByTestId('btn-disk-analyze').click();
       await app.getByTestId('disk-cat-documents').click();
       await app.getByTestId('disk-open-a.txt').click();
-      // The sandbox has no programs on PATH. A missing file manager is explained, not flagged
-      // as a red error.
       await expect(app.getByTestId('info-banner')).toContainText('xdg-open');
       await expect(app.getByTestId('error-banner')).toHaveCount(0);
     } finally {
@@ -181,21 +168,16 @@ test.describe('disk analyzer', () => {
   });
 });
 
-// ---------------------------------------------------------------- Duplicate Finder
-
 test.describe('duplicate finder', () => {
   test('find, auto select, delete: one copy of every group survives', async ({ app, server }) => {
     const dir = workdir(server, 'dups');
     try {
       const photo = Buffer.alloc(4000, 'P');
-      // three copies of a photo, oldest first
       put(path.join(dir, 'a/photo.jpg'), photo, 1_500_000_000);
       put(path.join(dir, 'b/photo-copy.jpg'), photo, 1_600_000_000);
       put(path.join(dir, 'c/deep/photo (2).jpg'), photo, 1_700_000_000);
-      // a pair of notes
       put(path.join(dir, 'a/note.txt'), 'the same note', 1_500_000_000);
       put(path.join(dir, 'b/note.txt'), 'the same note', 1_600_000_000);
-      // same size as the notes but different content, and a unique file
       put(path.join(dir, 'b/other.txt'), 'THE SAME NOTE', 1_600_000_000);
       put(path.join(dir, 'unique.bin'), Buffer.alloc(123, 'u'));
 
@@ -212,12 +194,10 @@ test.describe('duplicate finder', () => {
       await expect(app.getByTestId('dup-groups')).toBeVisible();
       await expect(app.getByTestId('dup-summary')).toContainText('2 groups');
       await expect(app.locator('[data-testid="dup-file"]')).toHaveCount(5);
-      // the photo group wastes the most and comes first
       await expect(app.locator('[data-testid^="dup-group-g"]').first()).toHaveAttribute('data-testid', 'dup-group-g0');
       await expect(app.getByTestId('dup-group-g0-summary')).toContainText('3 files of 3.9 KB');
       await fits(app);
 
-      // ticking is limited: two of three copies, then the third is locked
       const g0 = app.getByTestId('dup-group-g0').getByTestId('dup-check');
       await g0.nth(0).check();
       await g0.nth(1).check();
@@ -226,7 +206,6 @@ test.describe('duplicate finder', () => {
       await app.getByTestId('btn-dup-clear').click();
       await expect(app.getByTestId('btn-dup-delete')).toBeDisabled();
 
-      // auto select: keep the newest
       await app.getByTestId('btn-dup-auto').click();
       await app.getByTestId('dup-rule-keep_newest').click();
       await expect(app.getByTestId('dup-note')).toContainText('Selected 3 files');
@@ -235,12 +214,10 @@ test.describe('duplicate finder', () => {
 
       await app.getByTestId('btn-dup-delete').click();
       await expect(app.getByTestId('confirm-sheet')).toContainText('At least one copy of each stays');
-      // nothing is deleted before the confirmation
       expect(existsSync(path.join(dir, 'a/photo.jpg'))).toBe(true);
       await app.getByTestId('confirm-sheet-confirm').click();
       await expect(app.getByTestId('dup-note')).toContainText('Deleted 3 files');
 
-      // on disk: exactly the newest copy of each group survives, everything else is untouched
       expect(existsSync(path.join(dir, 'a/photo.jpg'))).toBe(false);
       expect(existsSync(path.join(dir, 'b/photo-copy.jpg'))).toBe(false);
       expect(readFileSync(path.join(dir, 'c/deep/photo (2).jpg')).equals(photo)).toBe(true);
@@ -248,7 +225,6 @@ test.describe('duplicate finder', () => {
       expect(readFileSync(path.join(dir, 'b/note.txt'), 'utf8')).toBe('the same note');
       expect(readFileSync(path.join(dir, 'b/other.txt'), 'utf8')).toBe('THE SAME NOTE');
       expect(existsSync(path.join(dir, 'unique.bin'))).toBe(true);
-      // resolved groups leave the list
       await expect(app.locator('[data-testid="dup-file"]')).toHaveCount(0);
       await expect(app.getByText('No duplicates left')).toBeVisible();
       await fits(app);
@@ -273,11 +249,9 @@ test.describe('duplicate finder', () => {
       await rows.nth(1).getByTestId('dup-keep-only').click();
       const checked = await rows.getByTestId('dup-check').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).checked));
       expect(checked).toEqual([true, false, true]);
-      // the kept one is locked while the others are ticked
       await expect(rows.nth(1).getByTestId('dup-check')).toBeDisabled();
       await expect(app.getByTestId('dup-blocked')).toHaveCount(0);
 
-      // delete, then the group is gone and the kept file is the one we chose
       await app.getByTestId('btn-dup-delete').click();
       await app.getByTestId('confirm-sheet-confirm').click();
       await expect(app.getByTestId('dup-note')).toContainText('Deleted 2 files');
@@ -301,7 +275,6 @@ test.describe('duplicate finder', () => {
       await expect(app.locator('[data-testid="dup-file"]')).toHaveCount(2);
       await app.getByTestId('btn-dup-auto').click();
       await app.getByTestId('dup-rule-keep_newest').click();
-      // someone edits the old copy (same length, same mtime) before we delete
       writeFileSync(path.join(dir, 'a.txt'), 'DIFFERENT!!!');
       utimesSync(path.join(dir, 'a.txt'), 1_500_000_000, 1_500_000_000);
       await app.getByTestId('btn-dup-delete').click();
@@ -358,9 +331,6 @@ test.describe('duplicate finder', () => {
   });
 });
 
-// ---------------------------------------------------------------- Drive Wiper
-
-/** A fake machine in the sandbox root: sysfs + /proc/mounts as the server reads them. */
 function fakeMachine(server: ServerInfo): { dev: (n: string) => string } {
   const root = path.join(server.dir, 'root');
   const dev = (n: string) => path.join(root, 'dev', n);
@@ -417,8 +387,6 @@ test.describe('drive wiper', () => {
     await expect(start).toBeEnabled();
     await fits(app);
 
-    // The fake device node does not exist, so the server stops at open() (or at the
-    // privilege check) and nothing is written anywhere.
     await start.click();
     await app.getByTestId('confirm-sheet-confirm').click();
     await expect(app.getByTestId('error-banner')).toBeVisible();
@@ -486,7 +454,6 @@ test.describe('drive wiper', () => {
       await expect(app.getByTestId('wiper-result')).toContainText('Wiped', { timeout: 25_000 });
       await expect(app.getByTestId('wiper-result')).toContainText('Temporary files were removed');
 
-      // Everything the wipe created is gone and the space is back.
       expect(readdirSync(mnt).filter((n) => n !== 'lost+found')).toEqual(['keep.txt']);
       expect(readFileSync(path.join(mnt, 'keep.txt'), 'utf8')).toBe('do not touch');
       const after = statfsSync(mnt);
@@ -494,7 +461,6 @@ test.describe('drive wiper', () => {
       await fits(app);
     } finally {
       spawnSync('umount', [mnt]);
-      // Never delete through a mount that is still up.
       if (spawnSync('mountpoint', ['-q', mnt]).status !== 0) {
         rmSync(mnt, { recursive: true, force: true });
         rmSync(img, { force: true });

@@ -1,13 +1,4 @@
-/**
- * A throwaway machine for the Smart Cleaning / Scheduled Cleaning / Startup & Background tests: a
- * temp HOME, fake `systemctl` (the user manager "works"), `crontab` and `xdg-open` executables that
- * are the ONLY things on the server's PATH, and a fixed process list. Nothing can reach the real
- * user's systemd, crontab or desktop.
- *
- * Fakes keep state in plain files under `state/`:
- *   log.txt   every command a fake was asked to run (`systemctl --user enable --now ...`)
- *   crontab   the user's crontab (absent = `no crontab for user`)
- */
+// A throwaway machine for the Smart Cleaning / Scheduled Cleaning / Startup & Background tests: a temp HOME, fake `systemctl` (the user manager "works")
 import { spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -39,11 +30,8 @@ export interface ScheduleMachine {
   home: string;
   dataDir: string;
   state: string;
-  /** `~/.config/systemd/user` */
   unitDir: string;
-  /** `~/.config/autostart` */
   autostartDir: string;
-  /** A 300 KiB Chrome cache file that `chrome.cache` cleans. */
   chromeCacheFile: string;
   log: () => string[];
   readState: (file: string) => string;
@@ -51,9 +39,7 @@ export interface ScheduleMachine {
 }
 
 export interface Options {
-  /** Fake executables on PATH (default: systemctl, crontab and xdg-open). */
   tools?: Tool[];
-  /** Runs before the server starts. */
   setup?: (m: ScheduleMachine) => void;
 }
 

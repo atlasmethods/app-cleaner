@@ -1,4 +1,4 @@
-//! Cleaning history: `<data_dir>/history.json`, newest last on disk, capped at 100.
+// Cleaning history: `<data_dir>/history.json`, newest last on disk, capped at 100.
 
 use std::fs;
 use std::sync::Mutex;
@@ -20,11 +20,9 @@ fn read(ctx: &Ctx) -> Vec<HistoryEntry> {
     let Ok(bytes) = fs::read(path(ctx)) else {
         return Vec::new();
     };
-    // Tolerate a damaged file: drop it rather than blocking cleaning.
     serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
-/// Append an entry, keeping only the newest [`MAX_ENTRIES`].
 pub fn append(ctx: &Ctx, entry: HistoryEntry) -> Result<()> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = read(ctx);
@@ -37,7 +35,6 @@ pub fn append(ctx: &Ctx, entry: HistoryEntry) -> Result<()> {
     Ok(())
 }
 
-/// Newest first.
 pub fn list(ctx: &Ctx, limit: Option<usize>) -> Vec<HistoryEntry> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = read(ctx);

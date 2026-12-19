@@ -1,4 +1,4 @@
-//! Schedule data, validation and the "when was it last due" calendar arithmetic.
+// Schedule data, validation and the "when was it last due" calendar arithmetic.
 
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +29,6 @@ pub enum ActionKind {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Action {
     pub kind: ActionKind,
-    /// `None` = the rules enabled in Settings at run time.
     #[serde(default)]
     pub rules: Option<Vec<String>>,
 }
@@ -62,13 +61,10 @@ pub struct Schedule {
     #[serde(default = "yes")]
     pub enabled: bool,
     pub frequency: Frequency,
-    /// `HH:MM`, 24 hours, local time. For `hourly` only the minutes matter.
     #[serde(default = "default_time")]
     pub time: String,
-    /// ISO weekdays, 1 = Monday .. 7 = Sunday (weekly).
     #[serde(default)]
     pub weekdays: Vec<u8>,
-    /// 1..=28 (monthly).
     #[serde(default = "default_dom")]
     pub day_of_month: u8,
     #[serde(default)]
@@ -80,7 +76,6 @@ pub struct Schedule {
     pub last_result: Option<LastResult>,
 }
 
-/// Body of `scheduler.add`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewSchedule {
@@ -98,7 +93,6 @@ pub struct NewSchedule {
     pub action: Action,
 }
 
-/// Body of `scheduler.update`: every field but `id` is optional.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpdateSchedule {
@@ -116,12 +110,10 @@ fn bad(msg: impl Into<String>) -> ApiError {
     ApiError::invalid_params(msg)
 }
 
-/// Ids are 16 lower-case hex digits: safe in file names, unit names and command lines.
 pub fn valid_id(id: &str) -> bool {
     id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// `(hour, minute)` of an `HH:MM` string.
 pub fn parse_time(t: &str) -> Option<(u8, u8)> {
     let b = t.as_bytes();
     if b.len() != 5 || b[2] != b':' {
@@ -134,8 +126,6 @@ pub fn parse_time(t: &str) -> Option<(u8, u8)> {
 }
 
 impl Schedule {
-    /// Check and normalise in place. `others` are the other schedules (names must be unique
-    /// among them); `known_rules` are the rule ids that exist on this system.
     pub fn validate(&mut self, others: &[Schedule], known_rules: &[String]) -> Result<()> {
         if !valid_id(&self.id) {
             return Err(bad("invalid schedule id"));
@@ -195,14 +185,11 @@ impl Schedule {
         Ok(())
     }
 
-    /// `(hour, minute)`; validated schedules always parse.
     pub fn hm(&self) -> (u8, u8) {
         parse_time(&self.time).unwrap_or((3, 0))
     }
 }
 
-/// The most recent time `s` was due at or before `now`, in local minutes
-/// (see [`LocalTime::local_minutes`]). `None` for `on_login`.
 pub fn previous_due_minutes(s: &Schedule, now: &LocalTime) -> Option<i64> {
     let (h, m) = s.hm();
     let now_min = now.local_minutes();
@@ -220,7 +207,6 @@ pub fn previous_due_minutes(s: &Schedule, now: &LocalTime) -> Option<i64> {
         }
         Frequency::Weekly | Frequency::Monthly => {
             let today = day_start / 1440;
-            // At most a month and a bit back.
             for back in 0..=62i64 {
                 let day = today - back;
                 let hit = if s.frequency == Frequency::Weekly {

@@ -1,11 +1,4 @@
-//! Desktop notifications for the background agent (Linux D-Bus, macOS Notification Center,
-//! Windows toasts) through `notify-rust`.
-//!
-//! A notification that cannot be shown (no notification daemon, no session bus, a headless
-//! server) is logged to stderr and otherwise ignored: it must never stop the agent.
-//!
-//! Testing hook: when `CLEARSWEEP_NOTIFY_FILE` is set, notifications are appended to that
-//! file (`title<TAB>body` per line) instead of being sent to the desktop.
+// Desktop notifications for the background agent (Linux D-Bus, macOS Notification Center, Windows toasts) through `notify-rust`.
 
 use std::io::Write;
 use sweep_core::agent::Notifier;
@@ -28,7 +21,6 @@ impl Notifier for DesktopNotifier {
             return;
         }
         let (title, body) = (title.to_string(), body.to_string());
-        // A panic inside the notification stack must not take the agent down either.
         let shown = std::panic::catch_unwind(move || {
             notify_rust::Notification::new()
                 .appname("ClearSweep")

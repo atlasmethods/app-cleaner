@@ -1,14 +1,4 @@
-/**
- * A throwaway "machine" for the uninstall / software updater / driver updater end-to-end tests:
- * fake `dpkg-query`, `apt`, `apt-get`, `fwupdmgr` and `pkexec` executables in a temp bin dir that
- * is the ONLY directory on the server's PATH, plus the usual sandboxed HOME / data dirs.
- *
- * The fakes keep their state in plain files under `state/` so tests can inspect and change it:
- *   dpkg.txt        installed packages (tab separated, dpkg-query -f format)
- *   upgradable.txt  lines of `apt list --upgradable`
- *   fwupd.json      pending firmware update (absent = `fwupdmgr` exits 2, nothing to do)
- *   log.txt         every command a fake was asked to run
- */
+// A throwaway "machine" for the uninstall / software updater / driver updater end-to-end tests
 import { spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -86,19 +76,16 @@ case "$1" in
 esac
 exit 1
 `,
-  // Only used when the tests do not run as root: behave like an authorised pkexec.
   pkexec: `${HEADER}exec "$@"\n`,
 };
 
 export interface FakeMachine {
   server: ServerInfo;
-  /** `state/` directory of the fakes. */
   state: string;
   home: string;
   configDir: string;
   readState: (file: string) => string;
   writeState: (file: string, content: string) => void;
-  /** Lines the fake executables logged, in order. */
   log: () => string[];
   stop: () => Promise<void>;
 }

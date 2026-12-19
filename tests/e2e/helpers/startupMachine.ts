@@ -1,13 +1,4 @@
-/**
- * A throwaway machine for the Startup / Performance / Browser Plugins end-to-end tests: a temp
- * HOME and system root, fake `systemctl`, `crontab` and `pkexec` executables (the ONLY thing on
- * the server's PATH) and a scripted process list (`CLEARSWEEP_FAKE_PROCESSES`).
- *
- * State of the fakes lives in plain files under `state/`:
- *   user-units.txt / system-units.txt   `name.service enabled|disabled` per line
- *   crontab                             the user's crontab (absent = `no crontab for user`)
- *   log.txt                             every command a fake was asked to run
- */
+// A throwaway machine for the Startup / Performance / Browser Plugins end-to-end tests: a temp HOME and system root, fake `systemctl`
 import { spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -49,20 +40,17 @@ fi
 cp "$1" "$S/crontab"
 exit 0
 `,
-  // Only used when the tests do not run as root: behave like an authorised pkexec.
   pkexec: `${HEADER}exec "$@"\n`,
 };
 
 export interface StartupMachine {
   server: ServerInfo;
   home: string;
-  /** `CLEARSWEEP_ROOT` (the fake `/`). */
   sysRoot: string;
   dataDir: string;
   state: string;
   configDir: string;
   autostartDir: string;
-  /** Path below the fake system root, e.g. `sys('/etc/xdg/autostart')`. */
   sys: (p: string) => string;
   readState: (file: string) => string;
   writeState: (file: string, content: string) => void;
@@ -71,7 +59,6 @@ export interface StartupMachine {
 }
 
 export interface MachineOptions {
-  /** Value of CLEARSWEEP_FAKE_PROCESSES: `name|exe|rssMB|cpu`, comma separated. */
   processes?: string;
 }
 
@@ -179,10 +166,6 @@ async function launch(
   };
 }
 
-/**
- * Create the machine, let `setup` put files in place (starting the server afterwards keeps the
- * first list deterministic), then start the server.
- */
 export async function bootMachine(
   setup: (m: StartupMachine) => void,
   opts: MachineOptions = {},

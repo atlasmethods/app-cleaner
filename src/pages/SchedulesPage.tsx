@@ -1,3 +1,4 @@
+// Schedules page.
 import { CalendarClock, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useCall } from '../hooks/useCall';
@@ -72,7 +73,7 @@ export default function SchedulesPage() {
       setError(null);
     } catch (e) {
       setError(ApiCallError.from(e));
-      void load(); // the failed run is recorded in the list
+      void load();
     } finally {
       setBusyId(null);
     }

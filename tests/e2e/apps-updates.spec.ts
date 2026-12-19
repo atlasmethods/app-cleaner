@@ -1,7 +1,4 @@
-/**
- * Uninstall, Software Updater and Driver Updater against fake `dpkg-query` / `apt` / `apt-get` /
- * `fwupdmgr` executables (the server's PATH contains nothing else). Runs at 380 and 320 px.
- */
+// Uninstall, Software Updater and Driver Updater against fake `dpkg-query` / `apt` / `apt-get` /
 import { test as base, expect, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -48,7 +45,6 @@ async function fits(app: Page): Promise<void> {
 
 test.describe('Uninstall', () => {
   test('lists packages, uninstalls one, shows and removes its leftovers', async ({ app, machine }) => {
-    // Leftovers of clearsweep-demo, plus an unrelated folder that must survive.
     const mine = path.join(machine.configDir, 'clearsweep-demo');
     const other = path.join(machine.configDir, 'unrelated-app');
     for (const d of [mine, other]) mkdirSync(d, { recursive: true });
@@ -58,7 +54,6 @@ test.describe('Uninstall', () => {
     await openTool(app, 'uninstall', 'page-uninstall');
     await expect(app.getByTestId('app-row-dpkg:clearsweep-demo')).toBeVisible();
     await expect(app.getByTestId('app-row-dpkg:htop')).toBeVisible();
-    // essential packages are hidden until asked for
     await expect(app.getByTestId('app-row-dpkg:bash')).toHaveCount(0);
     await expect(app.getByTestId('app-row-dpkg:clearsweep-demo')).toContainText('1.0.0 - Demo Maker');
     await expect(app.getByTestId('app-row-dpkg:clearsweep-demo')).toContainText('120 KB');
@@ -89,7 +84,7 @@ test.describe('Uninstall', () => {
     await fits(app);
     await app.getByTestId('btn-remove-leftovers').click();
     await expect(app.getByTestId('confirm-sheet')).toContainText('Remove leftovers?');
-    expect(existsSync(mine)).toBe(true); // nothing is deleted before confirming
+    expect(existsSync(mine)).toBe(true);
     await app.getByTestId('confirm-sheet-confirm').click();
     await expect(app.getByTestId('uninstall-note')).toContainText('Removed 1 of 1 leftover items');
     expect(existsSync(mine)).toBe(false);
@@ -105,7 +100,6 @@ test.describe('Uninstall', () => {
     await expect(app.getByTestId('confirm-sheet')).toContainText('Also remove 1 other package?');
     await expect(app.getByTestId('confirm-sheet')).toContainText('htop-plugins');
     await fits(app);
-    // nothing has been removed yet
     expect(machine.readState('dpkg.txt')).toContain('htop');
     expect(machine.log().filter((l) => l.startsWith('apt-get remove'))).toEqual([]);
     await app.getByTestId('confirm-sheet-confirm').click();
@@ -153,7 +147,6 @@ test.describe('Software Updater', () => {
     await expect(app.getByTestId('update-apt:vim').getByTestId('update-security')).toHaveCount(0);
     await fits(app);
 
-    // update just firefox
     await app.getByTestId('update-select-apt:firefox').check();
     await app.getByTestId('btn-update-selected').click();
     await expect(app.getByTestId('confirm-sheet')).toContainText('Update 1 selected program?');
@@ -164,18 +157,16 @@ test.describe('Software Updater', () => {
     await expect(app.getByTestId('update-apt:firefox')).toHaveCount(0);
     await expect(app.getByTestId('update-apt:vim')).toBeVisible();
 
-    // ignore vim: it can no longer be selected and Update all has nothing to do
     await app.getByTestId('update-menu-apt:vim').click();
     await app.getByTestId('update-toggle-ignore').click();
     await expect(app.getByTestId('update-select-apt:vim')).toBeDisabled();
     await expect(app.getByTestId('update-apt:vim').getByTestId('update-ignored')).toBeVisible();
     await expect(app.getByTestId('btn-update-all')).toBeDisabled();
     await fits(app);
-    // the choice survives a reload of the list
     await app.getByTestId('btn-refresh').click();
     await expect(app.getByTestId('update-apt:vim').getByTestId('update-ignored')).toBeVisible();
     expect(machine.log().filter((l) => l.includes('install') && l.includes('vim'))).toEqual([]);
-    expect(machine.log()).toContain('apt-get update'); // Refresh updates the package index first
+    expect(machine.log()).toContain('apt-get update');
   });
 
   test('Update all updates everything that is not ignored', async ({ app, machine }) => {
@@ -211,9 +202,8 @@ test.describe('Driver Updater', () => {
   test('scan, install a firmware update, restart notice', async ({ app, machine }) => {
     machine.writeState('fwupd.json', FWUPD_JSON);
     await openTool(app, 'drivers', 'page-drivers');
-    // nothing happens until Scan is pressed
     expect(machine.log().filter((l) => l.startsWith('fwupdmgr'))).toEqual([]);
-    await expect(app.getByTestId('btn-backup')).toHaveCount(0); // Windows only
+    await expect(app.getByTestId('btn-backup')).toHaveCount(0);
     await app.getByTestId('btn-scan').click();
     const row = app.getByTestId('driver-fwupd:3fc0a2fa8d0ff8ec5b4d0d4dbbc91ba6a3d1d1d1');
     await expect(row).toBeVisible();
@@ -233,7 +223,6 @@ test.describe('Driver Updater', () => {
     expect(machine.log()).toContain(
       'fwupdmgr update 3fc0a2fa8d0ff8ec5b4d0d4dbbc91ba6a3d1d1d1 -y --no-reboot-check',
     );
-    // rescan after the update: exit code 2 from fwupdmgr is "nothing to do", not an error
     await expect(app.getByTestId('drivers-empty')).toBeVisible();
     await expect(app.getByTestId('error-banner')).toHaveCount(0);
     await fits(app);

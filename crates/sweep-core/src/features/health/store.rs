@@ -1,5 +1,4 @@
-//! The last result: `<data_dir>/health-last.json`, so the Home tab can show the previous
-//! score at once. A damaged or unreadable file simply reads as "never scanned".
+// The last result: `<data_dir>/health-last.json`, so the Home tab can show the previous score at once.
 
 use std::sync::Mutex;
 
@@ -27,7 +26,6 @@ pub fn save(ctx: &Ctx, report: &HealthReport) -> Result<()> {
     Ok(())
 }
 
-/// Forget the stored result (it no longer describes the machine).
 pub fn clear(ctx: &Ctx) {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _ = std::fs::remove_file(path(ctx));

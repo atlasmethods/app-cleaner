@@ -1,3 +1,4 @@
+// Hook that calls a core API method and tracks loading, result and error.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProgressEvent } from '../api/types';
 import { ApiCallError, call } from '../lib/transport';
@@ -10,14 +11,11 @@ export interface CallState<T> {
 }
 
 export interface UseCall<T, P> extends CallState<T> {
-  /** Start (or restart) the call. Resolves with the result, or undefined on error/cancel. */
   run: (params?: P) => Promise<T | undefined>;
-  /** Abort the in-flight call, if any. */
   cancel: () => void;
   reset: () => void;
 }
 
-/** Loading / error / progress / cancel state around a single API method. */
 export function useCall<T = unknown, P = unknown>(method: string): UseCall<T, P> {
   const [state, setState] = useState<CallState<T>>({ data: null, error: null, loading: false, progress: null });
   const controller = useRef<AbortController | null>(null);
@@ -61,7 +59,6 @@ export function useCall<T = unknown, P = unknown>(method: string): UseCall<T, P>
     setState({ data: null, error: null, loading: false, progress: null });
   }, []);
 
-  // Abort on unmount.
   useEffect(
     () => () => {
       controller.current?.abort();

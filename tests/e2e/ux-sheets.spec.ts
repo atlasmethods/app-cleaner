@@ -1,9 +1,6 @@
+// Every kind of bottom / confirm sheet reachable on the default fake machine, at the project width (320 and 380) and once more in a very short window
 import { checkSheet } from './helpers/audit';
 import { expect, test } from './fixtures';
-
-// Every kind of bottom / confirm sheet reachable on the default fake machine, at the project width
-// (320 and 380) and once more in a very short window: inside the viewport, focus trapped, page
-// behind locked, Escape closes and returns focus.
 
 async function go(page: import('@playwright/test').Page, hash: string): Promise<void> {
   await page.evaluate((h) => {
@@ -90,7 +87,7 @@ test.describe('in a very short window', () => {
     await expect(dlg).toHaveCount(0);
     await add.click();
     const info = await app.getByRole('dialog').evaluate((d) => ({ sh: d.scrollHeight, ch: d.clientHeight, oy: getComputedStyle(d).overflowY }));
-    expect(info.sh).toBeGreaterThan(info.ch); // taller than the window...
-    expect(info.oy).toBe('auto'); // ...and scrolls
+    expect(info.sh).toBeGreaterThan(info.ch);
+    expect(info.oy).toBe('auto');
   });
 });

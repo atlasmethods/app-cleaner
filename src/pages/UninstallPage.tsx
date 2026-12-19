@@ -1,3 +1,4 @@
+// Uninstall page.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, RefreshCw, Search } from 'lucide-react';
 import type { AppEntry, Leftover, RemoveLeftoversResult, RunResult } from '../api/uninstall';

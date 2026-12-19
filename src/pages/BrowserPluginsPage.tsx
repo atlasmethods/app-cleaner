@@ -1,3 +1,4 @@
+// Browser plugins page.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Lock, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { Plugin, RemovePluginResult, RestorePluginResult, SetPluginResult } from '../api/browser_plugins';
@@ -77,7 +78,6 @@ export default function BrowserPluginsPage() {
     }
   };
 
-  /** Put a just-removed add-on back from its backup (the browser must still be closed). */
   const undoRemove = async (backupId: string, name: string) => {
     setNote(null);
     setActionError(null);
@@ -88,7 +88,6 @@ export default function BrowserPluginsPage() {
       await reload();
       setNote({ ok: true, text: `${name} is back.${r.notes.length ? ` ${r.notes.join(' ')}` : ''}` });
     } catch (e) {
-      // Kept so it can be tried again, for example after closing the browser.
       setNote({ ok: true, text: `${name} was removed. Backup saved as ${backupId}.`, undo: { backupId, name } });
       fail(e);
     } finally {

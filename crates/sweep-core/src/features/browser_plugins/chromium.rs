@@ -1,9 +1,4 @@
-//! Chromium-family extensions (Chrome, Chromium, Edge, Brave, Opera, Vivaldi).
-//!
-//! Extension settings live in `extensions.settings.<id>` of the profile's `Preferences` or
-//! `Secure Preferences` JSON. Entries in `Secure Preferences` (and any entry with a
-//! `protection.macs` record) are MAC-protected: editing them would make the browser reset
-//! them, so those are never edited (`canDisable` is false with an explanatory note).
+// Chromium-family extensions (Chrome, Chromium, Edge, Brave, Opera, Vivaldi).
 
 use serde_json::{Map, Value};
 use std::fs;
@@ -21,25 +16,21 @@ pub const NOTE_POLICY: &str = "Installed by your organisation's policy; it canno
 pub const NOTE_UNPACKED: &str =
     "Loaded from a folder on disk; remove it from the browser's extensions page";
 
-/// `Manifest::Location` values that are never listed (built into the browser).
 const LOC_COMPONENT: i64 = 5;
 const LOC_EXTERNAL_COMPONENT: i64 = 10;
-/// Locations installed by an administrator policy.
 const POLICY_LOCATIONS: &[i64] = &[7, 9];
 const LOC_UNPACKED: i64 = 4;
 const LOC_COMMAND_LINE: i64 = 8;
 
-/// Extensions that ship with the browser without being "component" extensions.
 const HIDDEN_IDS: &[&str] = &[
-    "nmmhkkegccagdldgiimedpiccmgmieda", // Chrome Web Store Payments
-    "ahfgeienlihckogmohjhadlkjgocpleb", // Chrome Web Store
-    "mhjfbmdgcfjbbpaeojofohoefgiehjai", // PDF viewer
-    "pkedcjkdefgpdelpbcmbmeomcjbeemfm", // Cast
-    "gfdkimpbcpahaombhbimeihdjnejgicl", // feedback
-    "neajdppkdcdipfabeoofebfddakdcjhd", // network speech
+    "nmmhkkegccagdldgiimedpiccmgmieda",
+    "ahfgeienlihckogmohjhadlkjgocpleb",
+    "mhjfbmdgcfjbbpaeojofohoefgiehjai",
+    "pkedcjkdefgpdelpbcmbmeomcjbeemfm",
+    "gfdkimpbcpahaombhbimeihdjnejgicl",
+    "neajdppkdcdipfabeoofebfddakdcjhd",
 ];
 
-/// User-data roots of a Chromium-family browser on this OS.
 pub fn roots(ctx: &Ctx, key: &str) -> Vec<PathBuf> {
     let e = &ctx.env;
     let home = &e.home;
@@ -93,8 +84,6 @@ pub fn roots(ctx: &Ctx, key: &str) -> Vec<PathBuf> {
     }
 }
 
-/// Profile directories below a user-data root: `Default`, `Profile N`, ... (any real
-/// directory holding a `Preferences` file). Opera keeps its single profile in the root.
 pub fn profile_dirs(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if root.join("Preferences").is_file() && root.join("Extensions").exists() {
@@ -139,7 +128,6 @@ fn has_mac(v: &Value, id: &str) -> bool {
         .is_some()
 }
 
-/// Display name of the profile (`profile.name` in `Preferences`), if any.
 pub fn profile_display_name(profile: &Path) -> Option<String> {
     let v = read_json(&profile.join("Preferences"))?;
     v.get("profile")?
@@ -157,16 +145,12 @@ fn disable_mask(entry: &Value) -> i64 {
     }
 }
 
-/// Enabled: no `disable_reasons` and not `state: 0`. Both the old format (`state` only /
-/// bitmask) and the new one (array or bitmask `disable_reasons`) are understood.
 pub fn entry_enabled(entry: &Value) -> bool {
     if entry.get("state").and_then(Value::as_i64) == Some(0) {
         return false;
     }
     disable_mask(entry) == 0
 }
-
-// ---------------------------------------------------------------- manifests
 
 fn resolve_msg(dir: &Path, default_locale: Option<&str>, text: &str) -> String {
     let Some(key) = text
@@ -184,7 +168,6 @@ fn resolve_msg(dir: &Path, default_locale: Option<&str>, text: &str) -> String {
         let p = dir.join("_locales").join(&loc).join("messages.json");
         let Some(v) = read_json(&p) else { continue };
         let Some(obj) = v.as_object() else { continue };
-        // Message keys are case-insensitive.
         if let Some((_, m)) = obj.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
             if let Some(s) = m.get("message").and_then(Value::as_str) {
                 return s.to_string();
@@ -202,7 +185,6 @@ pub struct Manifest {
     pub kind: &'static str,
 }
 
-/// `manifest.json` allows `//` and `/* */` comments; strip them outside strings.
 fn strip_json_comments(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
@@ -281,9 +263,6 @@ pub fn read_manifest(dir: &Path, embedded: Option<&Value>) -> Option<Manifest> {
     })
 }
 
-// ---------------------------------------------------------------- listing
-
-/// Where one profile keeps its extension data.
 pub struct ProfileFiles {
     pub dir: PathBuf,
 }
@@ -304,7 +283,6 @@ fn is_absolute_path(p: &str) -> bool {
     p.starts_with('/') || p.starts_with('\\') || p.as_bytes().get(1) == Some(&b':')
 }
 
-/// All extensions of one profile.
 pub fn list_profile(
     browser: &'static str,
     browser_label: &str,
@@ -336,7 +314,6 @@ pub fn list_profile(
             .as_ref()
             .and_then(settings_of)
             .is_some_and(|s| s.contains_key(&id));
-        // The secure copy wins when both exist.
         let (entry, file_value) = if in_secure {
             (
                 secure
@@ -369,7 +346,6 @@ pub fn list_profile(
         } else if is_absolute_path(rel_path) {
             PathBuf::from(rel_path)
         } else {
-            // Relative paths always stay inside Extensions/.
             let mut p = files.extensions();
             for c in rel_path.replace('\\', "/").split('/') {
                 if !c.is_empty() && c != "." && c != ".." {
@@ -379,7 +355,6 @@ pub fn list_profile(
             p
         };
         let Some(m) = read_manifest(&dir, entry.get("manifest")) else {
-            // No manifest anywhere: an entry the browser itself will clean up.
             continue;
         };
         let policy = POLICY_LOCATIONS.contains(&location);
@@ -422,8 +397,6 @@ pub fn list_profile(
     out
 }
 
-/// Extension ids are 32 chars a-p for the web store, but unpacked ones and other stores
-/// differ; the only thing that matters is that the id is safe as a path component / key.
 pub fn valid_ext_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
@@ -432,9 +405,6 @@ pub fn valid_ext_id(id: &str) -> bool {
         && !id.contains(['/', '\\', '\0', ':'])
 }
 
-// ---------------------------------------------------------------- editing
-
-/// The `extensions.settings.<id>` object in `prefs`, mutably.
 fn entry_mut<'a>(prefs: &'a mut Value, id: &str) -> Option<&'a mut Map<String, Value>> {
     prefs
         .get_mut("extensions")?
@@ -443,7 +413,6 @@ fn entry_mut<'a>(prefs: &'a mut Value, id: &str) -> Option<&'a mut Map<String, V
         .as_object_mut()
 }
 
-/// Set an entry's enabled state in place. Every other key is left as it is.
 pub fn apply_enabled_to_entry(entry: &mut Map<String, Value>, enabled: bool) -> Result<()> {
     const USER_ACTION: i64 = 1;
     if enabled {
@@ -488,7 +457,6 @@ pub fn apply_enabled_to_entry(entry: &mut Map<String, Value>, enabled: bool) -> 
                 entry.insert("disable_reasons".into(), Value::from(USER_ACTION));
             }
         }
-        // Old browsers only look at `state`; new ones ignore it.
         entry.insert("state".into(), Value::from(0));
     }
     Ok(())
@@ -500,7 +468,6 @@ fn write_json(path: &Path, v: &Value) -> Result<()> {
         .map_err(|e| ApiError::io(format!("could not write {}: {e}", path.display())))
 }
 
-/// Edit `extensions.settings.<id>` in the (non-secure) `Preferences` file.
 pub fn set_enabled(files: &ProfileFiles, id: &str, enabled: bool) -> Result<()> {
     let path = files.prefs();
     let mut prefs = read_json(&path)
@@ -514,8 +481,6 @@ pub fn set_enabled(files: &ProfileFiles, id: &str, enabled: bool) -> Result<()> 
     write_json(&path, &prefs)
 }
 
-/// Remove `extensions.settings.<id>` (and its MAC record) from `Preferences` if it is there.
-/// Returns whether anything was removed.
 pub fn remove_pref_entry(files: &ProfileFiles, id: &str) -> Result<bool> {
     let path = files.prefs();
     let Some(mut prefs) = read_json(&path) else {
@@ -543,9 +508,6 @@ pub fn remove_pref_entry(files: &ProfileFiles, id: &str) -> Result<bool> {
     Ok(true)
 }
 
-/// Put `extensions.settings.<id>` (and its MAC record) from a backed-up `Preferences` back into
-/// the current `Preferences`. Every other key of the current file is kept. Returns whether the
-/// backup had an entry (it does not when the extension was registered in `Secure Preferences`).
 pub fn restore_pref_entry(files: &ProfileFiles, id: &str, backed_up: &Value) -> Result<bool> {
     let Some(entry) = settings_of(backed_up).and_then(|s| s.get(id)).cloned() else {
         return Ok(false);
@@ -581,7 +543,6 @@ pub fn restore_pref_entry(files: &ProfileFiles, id: &str, backed_up: &Value) -> 
     Ok(true)
 }
 
-/// `v[key]` as an object value (created when missing), for walking down a path.
 fn obj_value<'a>(v: &'a mut Value, key: &str) -> Result<&'a mut Value> {
     let m = v
         .as_object_mut()
@@ -595,7 +556,6 @@ fn obj_value<'a>(v: &'a mut Value, key: &str) -> Result<&'a mut Value> {
     Ok(child)
 }
 
-/// Where the settings entry of `id` lives: `"Preferences"`, `"Secure Preferences"` or `None`.
 pub fn entry_location(files: &ProfileFiles, id: &str) -> Option<&'static str> {
     let has = |p: PathBuf| {
         read_json(&p)

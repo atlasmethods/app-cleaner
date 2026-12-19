@@ -1,3 +1,4 @@
+// Tests for the duplicates feature.
 use super::*;
 use crate::api::dispatch;
 use crate::error::ErrorCode;
@@ -46,7 +47,6 @@ fn content_scan(b: &Bed) -> Value {
     )
 }
 
-/// Group member file names, each group sorted, groups sorted.
 fn shape(v: &Value, base: &Path) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = v["groups"]
         .as_array()
@@ -81,7 +81,6 @@ fn v(items: &[&[&str]]) -> Vec<Vec<String>> {
 }
 
 fn big(head: u8, mid: u8, tail: u8) -> Vec<u8> {
-    // > 2 * 4096 so the partial hash does not cover the whole file
     let mut d = vec![head; 4096];
     d.extend(vec![mid; 20_000]);
     d.extend(vec![tail; 4096]);
@@ -92,20 +91,15 @@ fn big(head: u8, mid: u8, tail: u8) -> Vec<u8> {
 fn content_groups_are_exact() {
     let b = bed();
     let t = &b.tree;
-    // identical pair + a third copy elsewhere
     put(&t.join("a/report.txt"), b"the same content");
     put(&t.join("b/copy of report.txt"), b"the same content");
     put(&t.join("c/x.bin"), b"the same content");
-    // same size, different content (small)
     put(&t.join("a/s1.txt"), b"AAAAAAAAAA");
     put(&t.join("a/s2.txt"), b"AAAAAAAAAB");
-    // same head and tail and size, different middle (large)
     put(&t.join("big/h1.bin"), &big(1, 2, 3));
     put(&t.join("big/h2.bin"), &big(1, 9, 3));
-    // large identical pair
     put(&t.join("big/same1.bin"), &big(4, 5, 6));
     put(&t.join("big/same2.bin"), &big(4, 5, 6));
-    // unique
     put(&t.join("u.txt"), b"lonely");
     let r = content_scan(&b);
     assert_eq!(
@@ -118,7 +112,6 @@ fn content_groups_are_exact() {
     assert_eq!(r["totalGroups"], 2);
     assert_eq!(r["totalFiles"], 5);
     let g = &r["groups"];
-    // sorted by wasted bytes: the big pair wastes 28192, the small triple 32
     assert_eq!(g[0]["wastedBytes"], 28_192);
     assert_eq!(g[1]["wastedBytes"], 32);
     assert_eq!(g[1]["key"]["bytes"], 16);
@@ -169,7 +162,6 @@ fn hard_links_are_one_file_and_never_a_duplicate_of_themselves() {
         fs::create_dir_all(t.join("sub")).unwrap();
         fs::hard_link(t.join("orig.dat"), t.join("sub/link2.dat")).unwrap();
     });
-    // only hard links of one file: no duplicates at all, in every mode
     for m in [
         json!({"content": true}),
         json!({"size": true}),
@@ -180,7 +172,6 @@ fn hard_links_are_one_file_and_never_a_duplicate_of_themselves() {
         assert_eq!(r["totalGroups"], 0, "{m}");
         assert_eq!(r["scannedFiles"], 3);
     }
-    // a genuine second copy: the group has exactly TWO entries, one of the linked names
     put(&t.join("real_copy.dat"), b"hard linked data");
     let r = content_scan(&b);
     assert_eq!(r["totalGroups"], 1);
@@ -200,7 +191,6 @@ fn symlinks_are_skipped() {
     let r = content_scan(&b);
     assert_eq!(r["totalGroups"], 0);
     assert_eq!(r["scannedFiles"], 1);
-    // following links still never reports a link or the file twice
     let r = ok(
         &b,
         "duplicates.scan",
@@ -214,8 +204,8 @@ fn name_size_and_modified_modes() {
     let b = bed();
     let t = &b.tree;
     put(&t.join("d1/photo.jpg"), b"12345");
-    put(&t.join("d2/photo.jpg"), b"abcdefgh"); // same name, different size
-    put(&t.join("d3/other.jpg"), b"12345"); // same size as d1
+    put(&t.join("d2/photo.jpg"), b"abcdefgh");
+    put(&t.join("d3/other.jpg"), b"12345");
     put(&t.join("d4/PHOTO.JPG"), b"zzz");
     set_mtime(&t.join("d1/photo.jpg"), 1_600_000_000);
     set_mtime(&t.join("d3/other.jpg"), 1_600_000_000);
@@ -317,12 +307,10 @@ fn size_filters_hidden_system_and_excludes() {
     assert_eq!(mid["totalGroups"], 1);
     assert_eq!(mid["groups"][0]["key"]["bytes"], 500);
 
-    // excludePaths: a whole folder and a single file
     put(&t.join("ex/x1.txt"), b"tiny");
     let r = scan(json!({"excludePaths": [t.join("ex")]}));
     assert_eq!(r["scannedFiles"], 6);
 
-    // hidden files and folders
     put(&t.join(".hidden/h1.txt"), b"hiddenhidden");
     put(&t.join("visible/h1.txt"), b"hiddenhidden");
     put(&t.join("a/.dot1"), b"dotdotdot");
@@ -349,7 +337,6 @@ fn system_folders_need_include_system() {
     )
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidParams);
-    // inside an ordinary scan the system folder is skipped
     let base = &b.ctx.env.root;
     put(&base.join("home2/u.txt"), b"system file");
     let r = ok(
@@ -365,7 +352,6 @@ fn system_folders_need_include_system() {
     );
     assert_eq!(r["totalGroups"], 1);
     assert_eq!(r["totalFiles"], 3);
-    // ... but such files can never be deleted
     let id = r["scanId"].as_str().unwrap();
     let del = ok(
         &b,
@@ -447,8 +433,6 @@ fn groups_paging() {
     assert_eq!(page["groups"][0]["groupId"], "g3");
 }
 
-// ---------------------------------------------------------------- auto select
-
 fn file(path: &str, modified: i64) -> engine::DupFile {
     engine::DupFile {
         path: path.into(),
@@ -489,11 +473,8 @@ fn auto_select_rules() {
         select_in_group(&g, Rule::KeepInFolder, Some(Path::new("/a"))),
         vec!["/z.txt"]
     );
-    // nothing lives in that folder: leave the group alone
     assert!(select_in_group(&g, Rule::KeepInFolder, Some(Path::new("/nope"))).is_empty());
-    // everything lives in that folder: nothing to remove by this rule
     assert!(select_in_group(&g, Rule::KeepInFolder, Some(Path::new("/"))).is_empty());
-    // a sibling with a common prefix is not "in" the folder
     let g2 = group(vec![file("/data/x.txt", 1), file("/data2/x.txt", 2)]);
     assert_eq!(
         select_in_group(&g2, Rule::KeepInFolder, Some(Path::new("/data"))),
@@ -510,10 +491,9 @@ fn auto_select_ties_are_deterministic_and_never_select_all() {
         assert!(sel.len() < g.files.len());
         sel
     };
-    assert_eq!(same(Rule::KeepNewest), vec!["/b/x", "/c/xx"]); // keeps /a/x
+    assert_eq!(same(Rule::KeepNewest), vec!["/b/x", "/c/xx"]);
     assert_eq!(same(Rule::KeepOldest), vec!["/b/x", "/c/xx"]);
     assert_eq!(same(Rule::KeepShortestPath), vec!["/b/x", "/c/xx"]);
-    // exhaustive: every rule on groups of size 2..6 leaves at least one file
     for n in 2..7 {
         let files: Vec<_> = (0..n)
             .map(|i| file(&format!("/d{i}/f"), (i % 3) as i64))
@@ -588,8 +568,6 @@ fn auto_select_api() {
     assert_eq!(bad_rule.code, ErrorCode::InvalidParams);
 }
 
-// ---------------------------------------------------------------- delete
-
 fn three_copies(b: &Bed) -> (String, Vec<PathBuf>) {
     let paths: Vec<PathBuf> = ["a/f.txt", "b/f.txt", "c/f.txt"]
         .iter()
@@ -634,7 +612,6 @@ fn delete_rejects_requests_that_would_remove_every_copy() {
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidParams);
     assert!(paths.iter().all(|p| p.exists()), "nothing was touched");
-    // duplicates in the request do not help either
     let e = call(
         &b,
         "duplicates.delete",
@@ -643,14 +620,12 @@ fn delete_rejects_requests_that_would_remove_every_copy() {
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidParams);
     assert!(paths.iter().all(|p| p.exists()));
-    // and a valid second request still works afterwards
     ok(
         &b,
         "duplicates.delete",
         json!({"scanId": id, "paths": [paths[0]]}),
     );
     assert!(!paths[0].exists());
-    // now two copies remain: selecting both is rejected, selecting one is fine
     let e = call(
         &b,
         "duplicates.delete",
@@ -693,7 +668,6 @@ fn delete_rejects_paths_outside_the_scan_without_deleting_anything() {
 fn delete_reverifies_a_victim_whose_content_changed() {
     let b = bed();
     let (id, paths) = three_copies(&b);
-    // Same length and same mtime, different bytes: only the hash can tell.
     fs::write(&paths[0], b"DIFFERENT bytes").unwrap();
     set_mtime(&paths[0], 1_600_000_000);
     let r = ok(
@@ -722,7 +696,6 @@ fn delete_reverifies_a_victim_whose_content_changed() {
 fn delete_refuses_when_the_kept_copy_has_changed_or_vanished() {
     let b = bed();
     let (id, paths) = three_copies(&b);
-    // both copies that would remain are altered / gone: nothing may be deleted
     fs::write(&paths[2], b"altered content").unwrap();
     let r = ok(
         &b,
@@ -786,7 +759,6 @@ fn non_content_groups_are_verified_by_size_and_date() {
     );
     assert_eq!(r["totalGroups"], 1);
     let id = r["scanId"].as_str().unwrap();
-    // the survivor changed: refuse
     fs::write(b.tree.join("b/y.dat"), b"different length").unwrap();
     let d = ok(
         &b,
@@ -795,7 +767,6 @@ fn non_content_groups_are_verified_by_size_and_date() {
     );
     assert_eq!(d["deleted"], 0);
     assert!(b.tree.join("a/x.dat").exists());
-    // restore it and the deletion goes through
     fs::write(b.tree.join("b/y.dat"), b"abcde").unwrap();
     set_mtime(&b.tree.join("b/y.dat"), 1_000_000_000);
     let d = ok(
@@ -822,7 +793,6 @@ fn delete_uses_secure_deletion_when_enabled() {
         json!({"scanId": id, "paths": [paths[0]]}),
     );
     assert_eq!(r["results"][0]["ok"], true);
-    // secure deletion leaves no renamed remnant behind
     assert_eq!(fs::read_dir(b.tree.join("a")).unwrap().count(), 0);
 }
 
@@ -847,8 +817,6 @@ fn protected_paths_are_never_deleted() {
     assert_eq!(d["results"][0]["ok"], false);
     assert!(ssh.join("key").exists());
 }
-
-// ---------------------------------------------------------------- export
 
 #[test]
 fn export_formats() {
@@ -934,7 +902,6 @@ fn partial_hash_covers_head_and_tail_only() {
         engine::hash_file(&small, &Job::detached(), |_| {}).unwrap(),
         "for small files the partial hash is the full hash"
     );
-    // boundary: exactly 2 * PARTIAL_BYTES is fully covered, one more byte is not
     let edge = mk("e", &vec![5u8; 8192]);
     assert!(engine::partial_hash(&edge, 8192).unwrap().1);
     let edge1 = mk("e1", &vec![5u8; 8193]);

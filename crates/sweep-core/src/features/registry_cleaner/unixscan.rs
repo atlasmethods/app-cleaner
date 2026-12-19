@@ -1,8 +1,4 @@
-//! "Config issues" on Linux and macOS: broken launchers, autostart entries, dangling links,
-//! stale file associations, stale user services, launch agents and orphaned packages.
-//!
-//! Same rule as on Windows: when a target cannot be judged (unreadable, unresolvable variable,
-//! removable media, ...) it is not reported.
+// "Config issues" on Linux and macOS: broken launchers, autostart entries, dangling links, stale file associations, stale user services
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,14 +13,9 @@ use super::desktop::{self, ExecTarget};
 use super::mimeapps;
 use super::model::{Action, Found, PkgManager, Severity};
 
-/// Cap on how many orphaned packages are offered.
 const MAX_PACKAGES: usize = 500;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
-// ---------------------------------------------------------------- path helpers
-
-/// Map an absolute path from a config file to the real location: paths inside the home
-/// directory stay as they are, everything else goes through the (possibly redirected) root.
 pub fn map_abs(ctx: &Ctx, abs: &str) -> PathBuf {
     let p = Path::new(abs);
     if p.starts_with(&ctx.env.home) {
@@ -34,7 +25,6 @@ pub fn map_abs(ctx: &Ctx, abs: &str) -> PathBuf {
     }
 }
 
-/// Does `p` live in the user's home (fixable without elevation)?
 pub fn is_user_path(ctx: &Ctx, p: &Path) -> bool {
     p.starts_with(&ctx.env.home)
 }
@@ -55,8 +45,6 @@ fn list_dir(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
-/// Directories a bare program name may live in, besides `PATH` (a launcher started from the
-/// desktop often gets a longer PATH than this process).
 fn extra_bin_dirs(ctx: &Ctx) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = [
         "/usr/local/sbin",
@@ -95,7 +83,6 @@ fn extra_bin_dirs(ctx: &Ctx) -> Vec<PathBuf> {
     v
 }
 
-/// Find a program the way a launcher would.
 pub fn locate_program(ctx: &Ctx, prog: &str, cwd: Option<&str>) -> Located {
     let prog = prog.trim();
     if prog.is_empty() || prog.contains(['$', '%', '\0', '`']) || prog.starts_with('~') {
@@ -105,7 +92,6 @@ pub fn locate_program(ctx: &Ctx, prog: &str, cwd: Option<&str>) -> Located {
         return stat_abs(ctx, prog);
     }
     if prog.contains('/') {
-        // relative to the launcher's working directory, when it names one
         return match cwd {
             Some(c) if c.starts_with('/') && !c.contains(['$', '%']) => {
                 stat_abs(ctx, &format!("{}/{}", c.trim_end_matches('/'), prog))
@@ -136,7 +122,6 @@ fn locate_flatpak(ctx: &Ctx, app: &str) -> Located {
     if dirs.iter().any(|d| d.exists()) {
         return Located::Present;
     }
-    // Extra installations (external disks, ...) cannot be searched: do not guess.
     let extra = list_dir(&ctx.env.sys_path("/etc/flatpak/installations.d"));
     if !extra.is_empty() {
         return Located::Unknown;
@@ -151,8 +136,6 @@ fn locate_exec(ctx: &Ctx, exec: &str, cwd: Option<&str>) -> Located {
         ExecTarget::Unknown => Located::Unknown,
     }
 }
-
-// ---------------------------------------------------------------- entry point
 
 pub fn scan_category(ctx: &Ctx, id: &str, job: &Job) -> Result<Vec<Found>> {
     job.check_cancelled()?;
@@ -169,8 +152,6 @@ pub fn scan_category(ctx: &Ctx, id: &str, job: &Job) -> Result<Vec<Found>> {
         ))),
     }
 }
-
-// ---------------------------------------------------------------- launchers / autostart
 
 fn read_small(path: &Path) -> Option<String> {
     let m = fs::metadata(path).ok()?;
@@ -201,7 +182,6 @@ fn launchers(ctx: &Ctx, job: &Job, category: &str) -> Result<Vec<Found>> {
             if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
                 continue;
             }
-            // dangling links are the broken-links category's business
             let Some(content) = read_small(&path) else {
                 continue;
             };
@@ -253,9 +233,6 @@ fn launchers(ctx: &Ctx, job: &Job, category: &str) -> Result<Vec<Found>> {
     Ok(out)
 }
 
-// ---------------------------------------------------------------- broken symlinks
-
-/// Places whose contents may live on media that is not mounted right now.
 const MOUNT_PREFIXES: [&str; 8] = [
     "/mnt/",
     "/media/",
@@ -274,7 +251,6 @@ fn under_mount(target: &str) -> bool {
         || target.starts_with("/proc/")
 }
 
-/// `Some(target text)` when `link` is a symlink whose target definitely does not exist.
 fn dangling_target(ctx: &Ctx, link: &Path) -> Option<String> {
     let meta = fs::symlink_metadata(link).ok()?;
     if !meta.file_type().is_symlink() {
@@ -345,9 +321,6 @@ fn broken_symlinks(ctx: &Ctx, job: &Job) -> Result<Vec<Found>> {
     Ok(out)
 }
 
-// ---------------------------------------------------------------- mimeapps.list
-
-/// Directories that may hold `.desktop` files.
 fn application_dirs(ctx: &Ctx) -> Vec<PathBuf> {
     let mut v = vec![ctx.env.user_data_dir.join("applications")];
     let xdg = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
@@ -377,12 +350,10 @@ fn application_dirs(ctx: &Ctx) -> Vec<PathBuf> {
     v
 }
 
-/// Does the desktop id exist in any application directory? (`a-b.desktop` may be `a/b.desktop`.)
 fn desktop_id_exists(dirs: &[PathBuf], id: &str) -> bool {
     let mut cur = id.to_string();
     let mut from = 0;
     loop {
-        // never let an id turn into an absolute path
         if cur.starts_with('/') || cur.contains("//") {
             return false;
         }
@@ -409,7 +380,6 @@ fn any_desktop_files(dirs: &[PathBuf]) -> bool {
 
 fn mime_associations(ctx: &Ctx) -> Result<Vec<Found>> {
     let file = ctx.env.config_dir.join("mimeapps.list");
-    // A symlinked list (dotfile managers) is not ours to rewrite.
     match fs::symlink_metadata(&file) {
         Ok(m) if m.file_type().is_file() => {}
         _ => return Ok(Vec::new()),
@@ -418,8 +388,6 @@ fn mime_associations(ctx: &Ctx) -> Result<Vec<Found>> {
         return Ok(Vec::new());
     };
     let dirs = application_dirs(ctx);
-    // If no application directory has a single launcher we are looking at an unusual
-    // environment (minimal container, unknown distribution): conclude nothing.
     if !any_desktop_files(&dirs) {
         return Ok(Vec::new());
     }
@@ -458,9 +426,6 @@ fn mime_associations(ctx: &Ctx) -> Result<Vec<Found>> {
     Ok(out)
 }
 
-// ---------------------------------------------------------------- systemd user units
-
-/// The program of one `ExecStart=` value (`-`, `@`, `+`, `!`, `:` prefixes removed).
 fn exec_start_program(ctx: &Ctx, value: &str) -> Located {
     let v = value.trim_start_matches(['@', '-', ':', '+', '!']).trim();
     if v.is_empty() || v.ends_with('\\') {
@@ -503,11 +468,9 @@ fn user_services(ctx: &Ctx, job: &Job) -> Result<Vec<Found>> {
         if !fname.ends_with(".service") {
             continue;
         }
-        // real files only: links are usually managed by a dotfile tool
         if !fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
             continue;
         }
-        // drop-ins may replace ExecStart
         if dir.join(format!("{fname}.d")).exists() {
             continue;
         }
@@ -525,7 +488,7 @@ fn user_services(ctx: &Ctx, job: &Job) -> Result<Vec<Found>> {
             if in_service {
                 if let Some(v) = t.strip_prefix("ExecStart=") {
                     if v.trim().is_empty() {
-                        starts.clear(); // an empty assignment resets the list
+                        starts.clear();
                     } else {
                         starts.push(exec_start_program(ctx, v));
                     }
@@ -538,7 +501,6 @@ fn user_services(ctx: &Ctx, job: &Job) -> Result<Vec<Found>> {
         let Some(Located::Missing(p)) = starts.into_iter().next() else {
             continue;
         };
-        // the links that enable the unit
         let mut also = Vec::new();
         for d in list_dir(&dir) {
             let dn = d
@@ -578,9 +540,6 @@ fn user_services(ctx: &Ctx, job: &Job) -> Result<Vec<Found>> {
     Ok(out)
 }
 
-// ---------------------------------------------------------------- orphaned packages
-
-/// `Remv libfoo:amd64 [1.2-3] (...)` -> `("libfoo:amd64", "1.2-3")`.
 pub fn parse_apt_autoremove(out: &str) -> Vec<(String, String)> {
     out.lines()
         .filter_map(|l| {
@@ -596,7 +555,6 @@ pub fn parse_apt_autoremove(out: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// `name evr` per line (from `--queryformat "%{name} %{evr}\n"`).
 pub fn parse_dnf_unneeded(out: &str) -> Vec<(String, String)> {
     out.lines()
         .filter_map(|l| {
@@ -607,7 +565,6 @@ pub fn parse_dnf_unneeded(out: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// One package name per line (`pacman -Qdtq`).
 pub fn parse_pacman_orphans(out: &str) -> Vec<(String, String)> {
     out.lines()
         .map(str::trim)
@@ -658,7 +615,6 @@ fn orphaned_packages(ctx: &Ctx, job: &Job) -> Result<Vec<Found>> {
             .runner
             .run("pacman", &["-Qdtq"])
             .ok()
-            // exit status 1 with no output means "no orphans"
             .map(|o| parse_pacman_orphans(&o.stdout)),
     };
     let mut out = Vec::new();
@@ -690,11 +646,8 @@ fn orphaned_packages(ctx: &Ctx, job: &Job) -> Result<Vec<Found>> {
     Ok(out)
 }
 
-// ---------------------------------------------------------------- macOS launch agents
-
 fn plist_program(v: &plist::Value) -> Option<Option<String>> {
     let d = v.as_dictionary()?;
-    // App-bundle based agents (SMAppService) have no path to judge.
     if d.contains_key("BundleProgram") {
         return Some(None);
     }
@@ -726,7 +679,6 @@ fn launch_agents(ctx: &Ctx, job: &Job) -> Result<Vec<Found>> {
         let Some(Some(prog)) = plist_program(&v) else {
             continue;
         };
-        // launchd does not expand `~`, variables or relative paths: only absolute ones are judged
         if !prog.starts_with('/') || prog.starts_with("/Volumes/") {
             continue;
         }
@@ -826,11 +778,11 @@ mod tests {
             &apps.join("ok-env.desktop"),
             &desktop_file("env FOO=1 /usr/bin/present"),
         );
-        write(&apps.join("ok-var.desktop"), &desktop_file("$HOME/bin/x")); // unknown: not reported
+        write(&apps.join("ok-var.desktop"), &desktop_file("$HOME/bin/x"));
         write(
             &apps.join("ok-sh.desktop"),
             &desktop_file("sh -c \"gone-thing\""),
-        ); // sh is not judged by its script
+        );
         write(
             &apps.join("ok-noexec.desktop"),
             "[Desktop Entry]\nType=Application\nName=X\nDBusActivatable=true\n",
@@ -927,11 +879,9 @@ mod tests {
             &apps.join("gimp.desktop"),
             &desktop_file("flatpak run --branch=stable org.gimp.GIMP @@u %U @@"),
         );
-        // no flatpak at all -> the launcher cannot work
         let f = scan(&t, "desktop_entries");
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].issue.value.as_deref(), Some("flatpak"));
-        // flatpak installed, app not -> broken
         t.mock.with_program("flatpak");
         let f = scan(&t, "desktop_entries");
         assert_eq!(f.len(), 1);
@@ -939,17 +889,14 @@ mod tests {
             f[0].issue.value.as_deref(),
             Some("flatpak app org.gimp.GIMP")
         );
-        // app installed (system)
         fs::create_dir_all(t.ctx.env.sys_path("/var/lib/flatpak/app/org.gimp.GIMP")).unwrap();
         assert!(scan(&t, "desktop_entries").is_empty());
-        // app removed again but extra installations exist -> unknown
         fs::remove_dir_all(t.ctx.env.sys_path("/var/lib/flatpak/app/org.gimp.GIMP")).unwrap();
         write(
             &t.ctx.env.sys_path("/etc/flatpak/installations.d/usb.conf"),
             "[Installation \"usb\"]\n",
         );
         assert!(scan(&t, "desktop_entries").is_empty());
-        // user installation
         fs::remove_file(t.ctx.env.sys_path("/etc/flatpak/installations.d/usb.conf")).unwrap();
         fs::create_dir_all(t.ctx.env.user_data_dir.join("flatpak/app/org.gimp.GIMP")).unwrap();
         assert!(scan(&t, "desktop_entries").is_empty());
@@ -969,7 +916,6 @@ mod tests {
         let f = scan(&t, "autostart");
         assert_eq!(f.len(), 2);
         assert!(f.iter().all(|x| x.issue.category == "autostart"));
-        // launchers scanning does not look at autostart
         assert!(scan(&t, "desktop_entries").is_empty());
     }
 
@@ -984,9 +930,9 @@ mod tests {
         symlink(t.ctx.env.home.join("real/gone"), bin.join("bad-abs")).unwrap();
         symlink("../../real/gone", bin.join("bad-rel")).unwrap();
         symlink("/opt/definitely/gone", bin.join("bad-sys")).unwrap();
-        symlink("/mnt/nas/tools/x", bin.join("nas")).unwrap(); // may just be unmounted
+        symlink("/mnt/nas/tools/x", bin.join("nas")).unwrap();
         symlink("/media/usb/x", bin.join("usb")).unwrap();
-        symlink("loop", bin.join("loop")).unwrap(); // ELOOP: not "not found"
+        symlink("loop", bin.join("loop")).unwrap();
         write(&bin.join("regular"), "x");
         let apps = user_apps(&t);
         fs::create_dir_all(&apps).unwrap();
@@ -1009,7 +955,6 @@ mod tests {
             .find(|x| x.issue.location.ends_with("bad-sys"))
             .unwrap();
         assert_eq!(s.issue.data.as_deref(), Some("/opt/definitely/gone"));
-        // a dangling launcher link is not double-reported as a broken launcher
         assert!(scan(&t, "desktop_entries").is_empty());
     }
 
@@ -1018,7 +963,6 @@ mod tests {
         let t = t();
         let bin = t.ctx.env.home.join(".local/bin");
         fs::create_dir_all(&bin).unwrap();
-        // /usr/bin/present exists only under the sandbox root
         write(&t.ctx.env.sys_path("/usr/bin/present"), "x");
         symlink("/usr/bin/present", bin.join("ok")).unwrap();
         assert!(scan(&t, "broken_symlinks").is_empty());
@@ -1058,7 +1002,6 @@ mod tests {
             ]
         );
         assert!(matches!(&f[0].action, Action::MimeRemove { .. }));
-        // untouched by scanning
         assert_eq!(fs::read_to_string(&list).unwrap(), body);
     }
 
@@ -1067,9 +1010,7 @@ mod tests {
         let t = t();
         let list = t.ctx.env.config_dir.join("mimeapps.list");
         write(&list, "[Default Applications]\ntext/plain=gedit.desktop;\n");
-        // no application directory has any launcher at all
         assert!(scan(&t, "mime_associations").is_empty());
-        // a symlinked list is not touched
         write(
             &t.ctx.env.sys_path("/usr/share/applications/other.desktop"),
             "[Desktop Entry]\n",
@@ -1118,8 +1059,8 @@ mod tests {
         write(
             &dir.join("spec.service"),
             "[Service]\nExecStart=/opt/%N/gone\n",
-        ); // unknown specifier
-        write(&dir.join("bare.service"), "[Service]\nExecStart=gone\n"); // not absolute: invalid, not judged
+        );
+        write(&dir.join("bare.service"), "[Service]\nExecStart=gone\n");
         write(
             &dir.join("multi.service"),
             "[Service]\nExecStart=/opt/gone/a\nExecStart=/usr/bin/fine\n",
@@ -1243,7 +1184,6 @@ mod tests {
         t.mock.on("pacman", &["-Qdtq"], CmdOutput::ok("orphan-a\n"));
         assert_eq!(scan(&t, "orphaned_packages").len(), 1);
 
-        // no package manager, or a failing one
         let t = self::t();
         assert!(scan(&t, "orphaned_packages").is_empty());
         let t = self::t();
@@ -1321,14 +1261,12 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["com.gone.a.plist", "com.gone.b.plist"]);
-        // macOS broken links include /usr/local/bin (needs admin)
         let lb = ctx.env.sys_path("/usr/local/bin");
         fs::create_dir_all(&lb).unwrap();
         symlink("../Cellar/gone/1.0/bin/gone", lb.join("gone")).unwrap();
         let f = scan_category(&ctx, "broken_symlinks", &Job::detached()).unwrap();
         assert_eq!(f.len(), 1);
         assert!(f[0].issue.needs_admin);
-        // categories are per OS
         assert!(scan_category(&ctx, "desktop_entries", &Job::detached()).is_err());
     }
 
@@ -1358,7 +1296,6 @@ mod tests {
             locate_program(&t.ctx, "nothing-here", None),
             Located::Missing("nothing-here".into())
         );
-        // found in a user bin dir that is not on this process's PATH
         write(&t.ctx.env.home.join(".cargo/bin/mytool"), "");
         assert_eq!(locate_program(&t.ctx, "mytool", None), Located::Present);
     }

@@ -1,4 +1,4 @@
-//! Handler-level tests: exact command lines, elevation, ignore handling, exit-code quirks.
+// Handler-level tests: exact command lines, elevation, ignore handling, exit-code quirks.
 
 use serde_json::{json, Value};
 use std::fs;
@@ -55,8 +55,6 @@ fn all_methods_are_registered() {
         assert!(crate::api::registry().get(m).is_some(), "{m}");
     }
 }
-
-// ---------------------------------------------------------------- list
 
 #[test]
 fn list_apt_shape_and_only_installed_tools_are_queried() {
@@ -246,7 +244,6 @@ fn pacman_falls_back_to_qu_and_treats_exit_1_with_no_output_as_none() {
         ["pacman:linux"]
     );
 
-    // checkupdates: exit 2 = nothing to do
     let (_d, c, m) = ctx_for(Os::Linux);
     m.on("checkupdates", &[], CmdOutput::failed(2, ""));
     m.with_program("pacman");
@@ -349,7 +346,6 @@ fn windows_list_runs_winget_with_include_unknown() {
     assert_eq!(v[0]["currentVersion"], "2.44.0");
     assert_eq!(v[0]["newVersion"], "2.45.1");
     assert!(v[0].get("security").is_none());
-    // nothing to upgrade: winget prints a sentence (exit code non-zero on some versions)
     let (_d, c, m) = ctx_for(Os::Windows);
     m.on(
         "winget",
@@ -376,7 +372,6 @@ fn macos_list_combines_brew_and_softwareupdate() {
         CmdOutput {
             status: 0,
             stdout: String::new(),
-            // recent macOS versions print the report on stderr
             stderr: "Software Update Tool\n\nFinding available software\nSoftware Update found the following new or updated software:\n* Label: Safari17.5-17.5\n\tTitle: Safari, Version: 17.5, Size: 1KiB, Recommended: YES, \n".into(),
         },
     );
@@ -385,8 +380,6 @@ fn macos_list_combines_brew_and_softwareupdate() {
     assert_eq!(v[0]["source"], "brew-cask");
     assert_eq!(v[1]["newVersion"], "17.5");
 }
-
-// ---------------------------------------------------------------- update
 
 #[test]
 fn update_apt_batches_one_elevated_command() {
@@ -422,7 +415,6 @@ fn update_apt_batches_one_elevated_command() {
     assert_eq!(res[0]["id"], "apt:firefox");
     assert_eq!(res[0]["ok"], true);
     assert_eq!(res[0]["exitCode"], 0);
-    // elevated: no wrapper
     let (_d, c, m) = ctx_for(Os::Linux);
     script_apt(&m);
     m.on(
@@ -491,13 +483,11 @@ fn update_only_accepts_ids_that_are_actually_available() {
         assert_eq!(x["ok"], false);
         assert!(x["message"].as_str().unwrap().starts_with("Refused"), "{x}");
     }
-    // the only command that ran installed exactly htop
     let installs: Vec<String> = calls(&m)
         .into_iter()
         .filter(|c| c.contains("install"))
         .collect();
     assert_eq!(installs, ["apt-get install --only-upgrade -y htop"]);
-    // validation
     let e = call(&c, "software_updater.update", json!({"ids": []})).unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidParams);
     let e = call(&c, "software_updater.update", json!({})).unwrap_err();
@@ -529,7 +519,6 @@ fn update_all_skips_ignored() {
         .unwrap()
         .iter()
         .all(|x| x["id"] != "apt:vim"));
-    // an explicit selection may still include an ignored item
     m.on(
         "apt-get",
         &["install", "--only-upgrade", "-y", "vim"],
@@ -694,7 +683,6 @@ fn pacman_update_is_a_full_upgrade_excluding_ignored_packages() {
         "pacman -Syu --noconfirm --ignore vim"
     );
     let res = r["results"].as_array().unwrap();
-    // every non-ignored pending package is reported, since all of them were upgraded
     let got: Vec<&str> = res.iter().map(|x| x["id"].as_str().unwrap()).collect();
     assert_eq!(got, ["pacman:firefox", "pacman:linux"]);
     assert!(res[0]["message"]
@@ -776,7 +764,6 @@ fn macos_system_update_is_elevated_with_a_safely_quoted_label() {
 
 #[test]
 fn windows_elevation_wrapper_is_not_used_for_winget() {
-    // winget elevates itself per package where needed; we never wrap it.
     let (_d, c, m) = ctx_for(Os::Windows);
     let table = "Name Id      Version Available Source\n\
                  ------------------------------------\n\
@@ -834,7 +821,6 @@ fn update_emits_progress_per_step_and_honours_cancel() {
     assert_eq!(upd[0].total, Some(2));
     assert_eq!(upd.last().unwrap().current, Some(2));
 
-    // Cancelled before the second step: it is reported as not run and nothing else executes.
     let (_d, c, m) = ctx_for(Os::Linux);
     script_apt(&m);
     m.on(
@@ -868,8 +854,6 @@ fn update_emits_progress_per_step_and_honours_cancel() {
     assert!(res.iter().any(|x| x["message"] == "Not run: cancelled"));
     assert!(!calls(&m).iter().any(|c| c.contains("snap refresh vlc")));
 }
-
-// ---------------------------------------------------------------- set_ignored
 
 #[test]
 fn set_ignored_persists_toggles_and_validates() {
@@ -914,7 +898,6 @@ fn set_ignored_persists_toggles_and_validates() {
             ErrorCode::InvalidParams
         );
     }
-    // also visible through settings.get
     let s = call(&c, "settings.get", Value::Null).unwrap();
     assert_eq!(s["ignoredUpdates"], json!(["snap:vlc"]));
 }

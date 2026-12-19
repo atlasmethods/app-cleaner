@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::optimizer` (serde camelCase). */
+// Mirrors `sweep_core::features::optimizer` (serde camelCase).
 export const OPTIMIZER_METHODS = [
   'optimizer.analyze',
   'optimizer.sleep',
@@ -39,7 +39,6 @@ export interface OptimizerTotals {
 export interface OptimizerAnalysis {
   apps: OptimizerApp[];
   totals: OptimizerTotals;
-  /** The saved sleep state could not be read (it is never reset silently). */
   stateError?: string | null;
 }
 

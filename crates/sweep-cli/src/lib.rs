@@ -250,7 +250,6 @@ fn cmd_clean(
         },
         None => {
             let s = settings::load(&ctx);
-            // Nobody can answer "ask" here, so it behaves like "skip".
             let opts = CleanOptions::from_settings(&s, true);
             let source = match source {
                 SourceArg::Auto => Source::Auto,
@@ -353,7 +352,6 @@ fn cmd_agent(once: bool, polls: u32) -> ExitCode {
     let stop = Arc::new(AtomicBool::new(false));
     let cancel = agent.cancel_token();
     let handler_stop = stop.clone();
-    // SIGINT, SIGTERM and SIGHUP (Ctrl-C / Ctrl-Break / console close on Windows).
     if let Err(e) = ctrlc::set_handler(move || {
         handler_stop.store(true, Ordering::SeqCst);
         cancel.cancel();

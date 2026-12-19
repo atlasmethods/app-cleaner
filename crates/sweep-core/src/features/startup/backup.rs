@@ -1,10 +1,4 @@
-//! Backups taken before anything is removed: `<data>/backups/<kind>-<timestamp>/` with a
-//! `manifest.json` (`{kind, createdAt, description, items: [...]}`) and the saved files under
-//! `files/`. Shared with the browser plugins feature.
-//!
-//! A backup is only useful if it exists before the change, so the pattern is always
-//! `create` -> stage files / exports -> `commit` (writes the manifest) -> change something;
-//! any failure before `commit` aborts the whole operation and removes the half-made folder.
+// Backups taken before anything is removed: `<data>/backups/<kind>-<timestamp>/` with a
 
 use serde_json::{json, Value};
 use std::fs;
@@ -20,13 +14,10 @@ pub struct Backup {
     kind: String,
     description: String,
     items: Vec<Value>,
-    /// Extra top-level manifest fields (`startup`, `plugin`): what was removed and where from.
     fields: Vec<(String, Value)>,
     staged: usize,
 }
 
-/// Does `id` look like a backup folder name we created (`startup-1700000000`,
-/// `plugins-1700000000-2`)? Guards against path tricks in ids that come from a client.
 pub fn valid_backup_id(kind: &str, id: &str) -> bool {
     let Some(rest) = id.strip_prefix(kind).and_then(|r| r.strip_prefix('-')) else {
         return false;
@@ -46,8 +37,6 @@ pub fn backups_root(ctx: &Ctx) -> PathBuf {
 }
 
 impl Backup {
-    /// Make a fresh backup folder. Fails (and leaves nothing behind) when the backup area
-    /// cannot be written.
     pub fn create(ctx: &Ctx, kind: &str, description: &str) -> Result<Backup> {
         let root = backups_root(ctx);
         fs::create_dir_all(&root)
@@ -85,7 +74,6 @@ impl Backup {
         Err(ApiError::io("could not choose a backup folder name"))
     }
 
-    /// Path inside the backup for a file some other tool (`reg export`) will write.
     pub fn stage_path(&mut self, name: &str) -> PathBuf {
         self.staged += 1;
         let safe: String = name
@@ -103,7 +91,6 @@ impl Backup {
             .join(format!("{}-{safe}", self.staged))
     }
 
-    /// Copy one file into the backup; returns the path of the copy.
     pub fn copy_file(&mut self, src: &Path) -> Result<PathBuf> {
         let name = src
             .file_name()
@@ -115,7 +102,6 @@ impl Backup {
         Ok(dst)
     }
 
-    /// Copy a directory tree into the backup (symlinks are skipped, never followed).
     pub fn copy_tree(&mut self, src: &Path) -> Result<PathBuf> {
         let name = src
             .file_name()
@@ -134,7 +120,6 @@ impl Backup {
         Ok(dst)
     }
 
-    /// Path of a staged file relative to the backup folder (as stored in the manifest).
     pub fn rel(&self, p: &Path) -> String {
         p.strip_prefix(&self.dir)
             .unwrap_or(p)
@@ -263,7 +248,6 @@ mod tests {
     fn create_fails_when_backup_area_is_unwritable() {
         let d = tempfile::tempdir().unwrap();
         let ctx = Ctx::test(d.path(), MockRunner::new());
-        // `data/backups` exists as a regular file.
         fs::create_dir_all(&ctx.env.data_dir).unwrap();
         fs::write(ctx.env.data_dir.join("backups"), "not a dir").unwrap();
         assert!(Backup::create(&ctx, "startup", "x").is_err());

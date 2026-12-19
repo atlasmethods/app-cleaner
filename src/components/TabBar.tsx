@@ -1,3 +1,4 @@
+// Tab bar component.
 import { NavLink } from 'react-router-dom';
 import { t } from '../i18n';
 import { TABS } from '../nav';

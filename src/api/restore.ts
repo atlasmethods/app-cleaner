@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::restore` (serde camelCase). */
+// Mirrors `sweep_core::features::restore` (serde camelCase).
 export const RESTORE_METHODS = [
   'restore.list_points',
   'restore.create_point',
@@ -16,14 +16,11 @@ export type BackupKind = 'registry' | 'config' | 'uninstall-entry' | 'drivers' |
 export interface RestorePoint {
   id: string;
   description: string;
-  /** ISO 8601, sometimes without an offset (local time). */
   createdAt: string | null;
   kind: PointKind;
   sizeBytes?: number;
   deletable: boolean;
-  /** ClearSweep can put it back itself. */
   restorable: boolean;
-  /** The newest point of its tool: never deletable. */
   isNewest: boolean;
   note?: string;
   backupKind?: BackupKind;
@@ -38,7 +35,6 @@ export interface ListPointsResult {
   canCreate: boolean;
   canDeleteOld: boolean;
   canOpenSystemTool: boolean;
-  /** Listing the system's points needs administrator rights (call again with `elevate`). */
   needsAdmin: boolean;
   warnings: string[];
   points: RestorePoint[];

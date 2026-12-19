@@ -1,5 +1,4 @@
-//! The four category scans. Each one is computed on its own: an error in one makes that
-//! category `unavailable` (with the message) and never fails the whole analysis.
+// The four category scans.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::mpsc;
@@ -24,19 +23,13 @@ use super::model::{
 };
 use super::score;
 
-/// How many junk groups / apps / updates a finding list carries.
 const TOP_GROUPS: usize = 5;
 const TOP_APPS: usize = 20;
 const MAX_UPDATES: usize = 200;
 
-/// Junk of 1 GiB or more is a "problem"; tracking cookies from this many on likewise.
 const PROBLEM_JUNK_BYTES: u64 = 1024 * 1024 * 1024;
 const PROBLEM_TRACKERS: u64 = 100;
 
-// ---------------------------------------------------------------- progress plumbing
-
-/// Run `f` with a job that shares `job`'s cancellation and forwards its progress scaled
-/// into `base..base + span` of `job`'s own bar, prefixed with `label`.
 pub fn scoped<T>(job: &Job, base: f64, span: f64, label: &str, f: impl FnOnce(&Job) -> T) -> T {
     let (tx, rx) = mpsc::channel::<ProgressEvent>();
     let inner = Job::new(job.token().clone(), move |e| {
@@ -54,13 +47,10 @@ pub fn scoped<T>(job: &Job, base: f64, span: f64, label: &str, f: impl FnOnce(&J
             }
         });
         let out = f(&inner);
-        // Dropping the job closes the channel, which ends the forwarding thread.
         drop(inner);
         out
     })
 }
-
-// ---------------------------------------------------------------- wording
 
 pub fn plural(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
@@ -83,9 +73,6 @@ pub fn fmt_bytes(b: u64) -> String {
     }
 }
 
-// ---------------------------------------------------------------- rule selection
-
-/// Browser rules that hold tracking data: cookies, history and download history.
 fn is_privacy_rule(r: &Rule) -> bool {
     r.category == Category::Browser
         && (r.id.ends_with(".cookies")
@@ -93,7 +80,6 @@ fn is_privacy_rule(r: &Rule) -> bool {
             || r.id.ends_with(".downloads"))
 }
 
-/// The enabled rules (the Clean tab's selection) split into (privacy, space).
 pub fn enabled_rule_ids(ctx: &Ctx, s: &Settings) -> Result<(Vec<String>, Vec<String>)> {
     let enabled = cleaner::select_rules(ctx, s, None)?;
     let (privacy, space): (Vec<Rule>, Vec<Rule>) = enabled.into_iter().partition(is_privacy_rule);
@@ -109,8 +95,6 @@ fn analyze_rules(ctx: &Ctx, ids: Vec<String>, job: &Job) -> Result<Option<Analyz
     }
     Ok(Some(cleaner::analyze(ctx, Some(ids), job)?))
 }
-
-// ---------------------------------------------------------------- privacy
 
 pub fn privacy(ctx: &Ctx, job: &Job) -> Result<CategoryReport> {
     let s = settings::load(ctx);
@@ -185,8 +169,6 @@ pub fn privacy(ctx: &Ctx, job: &Job) -> Result<CategoryReport> {
     })
 }
 
-// ---------------------------------------------------------------- space
-
 pub fn space(ctx: &Ctx, job: &Job) -> Result<CategoryReport> {
     let s = settings::load(ctx);
     let (_, ids) = enabled_rule_ids(ctx, &s)?;
@@ -250,28 +232,18 @@ pub fn space(ctx: &Ctx, job: &Job) -> Result<CategoryReport> {
     })
 }
 
-// ---------------------------------------------------------------- speed
-
-/// Startup items the Health Check may offer to switch off (and `fix` accepts): user-level,
-/// enabled, not critical, switchable, no administrator rights needed, and of a kind that is
-/// a plain "launch at login" item (services, scheduled tasks and context-menu handlers are
-/// left to the Startup page).
 pub fn startup_candidate(e: &Entry) -> bool {
     e.item.enabled
         && !e.item.critical
         && e.item.can_disable
         && !startup::needs_admin(&e.target)
         && matches!(e.item.kind, Kind::Autostart | Kind::LaunchAgent)
-        // Security software is never switched off (the optimizer protects it the same way).
         && !is_security_software(&entry_app_key(e))
         && !is_security_software(&e.item.name)
 }
 
-/// Background apps: running, not asleep, not protected and started automatically by an
-/// enabled startup item (so putting them to sleep has something to switch off).
 pub fn background_apps(a: &optimizer::Analysis) -> Vec<(String, String, u64)> {
     if a.state_error.is_some() {
-        // The sleep record is unreadable: sleeping anything would fail.
         return Vec::new();
     }
     let enabled: HashSet<&str> = a
@@ -389,10 +361,7 @@ pub fn speed(ctx: &Ctx, job: &Job) -> Result<CategoryReport> {
     })
 }
 
-// ---------------------------------------------------------------- security
-
 pub fn security(ctx: &Ctx, job: &Job) -> Result<CategoryReport> {
-    // No index refresh: this must be fast (and must never ask for administrator rights).
     let items = software_updater::collect(ctx, job, false)?;
     let ignored: HashSet<String> = settings::load(ctx).ignored_updates.into_iter().collect();
     let items: Vec<_> = items
@@ -411,7 +380,6 @@ pub fn security(ctx: &Ctx, job: &Job) -> Result<CategoryReport> {
             security: i.security == Some(true),
         })
         .collect();
-    // Security updates first.
     listed.sort_by_key(|u| !u.security);
     listed.truncate(MAX_UPDATES);
     let findings = if count > 0 {
@@ -455,9 +423,6 @@ pub fn security(ctx: &Ctx, job: &Job) -> Result<CategoryReport> {
     })
 }
 
-// ---------------------------------------------------------------- everything
-
-/// Compute one category. Any failure except cancellation becomes `unavailable`.
 pub(super) fn category(id: CategoryId, ctx: &Ctx, job: &Job) -> Result<CategoryReport> {
     let r = match id {
         CategoryId::Privacy => privacy(ctx, job),
@@ -472,7 +437,6 @@ pub(super) fn category(id: CategoryId, ctx: &Ctx, job: &Job) -> Result<CategoryR
     }
 }
 
-/// Scan all four categories. Progress is reported per category.
 pub fn analyze(ctx: &Ctx, job: &Job) -> Result<HealthReport> {
     let n = CategoryId::ALL.len() as f64;
     let mut categories = Vec::with_capacity(CategoryId::ALL.len());

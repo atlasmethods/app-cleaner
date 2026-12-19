@@ -1,3 +1,4 @@
+// Tests for the drive wiper feature, using temporary file systems.
 use super::drive::{DeviceIo, DeviceState};
 use super::freespace::{self, disk_full_error, WipeFs, WIPE_PREFIX};
 use super::*;
@@ -32,9 +33,6 @@ fn entries(dir: &Path) -> Vec<String> {
     v
 }
 
-// ---------------------------------------------------------------- simulated small disk
-
-/// A "disk" of `limit` bytes: growth beyond it fails with ENOSPC after a partial write.
 struct LimitedFs {
     limit: u64,
     used: Mutex<u64>,
@@ -134,7 +132,6 @@ fn every_pass_writes_its_pattern_over_the_same_files() {
         for f in p.files {
             assert_eq!(fs::metadata(&f.path).unwrap().len(), f.len);
         }
-        // read back the first and the last file and compare with the pattern
         for f in [p.files.first().unwrap(), p.files.last().unwrap()] {
             let mut buf = vec![0u8; f.len.min(65_536) as usize];
             let mut h = File::open(&f.path).unwrap();
@@ -146,7 +143,6 @@ fn every_pass_writes_its_pattern_over_the_same_files() {
                 }
                 Pattern::Bytes(_) => unreachable!(),
             }
-            // the tail of the file too
             let mut tail = vec![0u8; 4096.min(f.len as usize)];
             h.seek(SeekFrom::End(-(tail.len() as i64))).unwrap();
             h.read_exact(&mut tail).unwrap();
@@ -215,8 +211,6 @@ fn cancelling_during_a_rewrite_pass_cleans_up() {
     fs::create_dir_all(&mount).unwrap();
     let token = CancelToken::new();
     let t2 = token.clone();
-    // 4 MiB disk, 1 MiB chunks: fill needs 5 write calls (4 + the failing one);
-    // call 7 is inside the second pass.
     let fake = LimitedFs::new(4 * MIB).with_hook(move |n| {
         if n == 7 {
             t2.cancel();
@@ -288,7 +282,6 @@ fn user_exclusions_cannot_keep_the_disk_full() {
 #[test]
 fn cleanup_works_even_inside_a_protected_folder() {
     let (_d, ctx) = bed();
-    // ~/.ssh is protected; SafeDeleter refuses to touch it, the fallback must not.
     let mount = ctx.env.home.join(".ssh").join("mnt");
     fs::create_dir_all(&mount).unwrap();
     let fake = LimitedFs::new(2 * MIB);
@@ -305,7 +298,6 @@ fn stale_wipe_folders_are_removed_at_the_start_and_lookalikes_are_not() {
     fs::create_dir_all(&stale).unwrap();
     fs::write(stale.join("fill-000000.bin"), vec![1u8; 4096]).unwrap();
     fs::write(stale.join("fill-000001.bin"), vec![1u8; 4096]).unwrap();
-    // things that merely look similar
     let user_dir = mount.join(format!("{WIPE_PREFIX}mine"));
     fs::create_dir_all(&user_dir).unwrap();
     fs::write(user_dir.join("keep.txt"), b"mine").unwrap();
@@ -336,23 +328,20 @@ fn a_running_wipe_is_never_mistaken_for_a_stale_one() {
     let mount = d.path().join("disk");
     fs::create_dir_all(&mount).unwrap();
     let safety = Arc::new(Safety::new(&ctx.env, ExcludeSet::empty()));
-    // A live guard holds its lock: a second run must leave its folder alone ...
     let mut live =
         freespace::WipeGuard::create(std::slice::from_ref(&mount), &mount, &safety).unwrap();
     assert!(freespace::remove_stale(&mount, &safety).is_empty());
     assert!(live.dir().exists());
-    // ... including a whole second wipe of the same volume running at the same time.
     let fake = LimitedFs::new(MIB);
     let r = run(&ctx, &mount, 1, &fake, &Job::detached(), MIB, None).unwrap();
     assert_eq!(r.stale_removed, 0);
     assert!(live.dir().exists(), "the other run's folder survived");
-    // Once the owner is done (or dead: the OS drops the lock), the folder is stale.
     let dir = live.dir().to_path_buf();
     live.cleanup().unwrap();
     assert!(!dir.exists());
     let crashed = mount.join(format!("{WIPE_PREFIX}00000000000000aa"));
     fs::create_dir_all(&crashed).unwrap();
-    fs::write(crashed.join(".owner"), b"").unwrap(); // lock released: nobody holds it
+    fs::write(crashed.join(".owner"), b"").unwrap();
     fs::write(crashed.join("fill-000000.bin"), vec![0u8; 1024]).unwrap();
     assert_eq!(
         freespace::remove_stale(&mount, &safety),
@@ -374,8 +363,6 @@ fn an_unwritable_location_is_permission_denied() {
 fn falls_back_to_home_or_temp_on_the_same_volume() {
     let (d, ctx) = bed();
     let mount = d.path().to_path_buf();
-    // The mount itself is read-only for the purposes of this test: a plain file where
-    // the wipe folder would go is not the point; instead give an explicit candidate list.
     let blocked = d.path().join("blocked");
     fs::write(&blocked, b"a file, not a folder").unwrap();
     let fake = LimitedFs::new(MIB);
@@ -468,17 +455,12 @@ fn disk_full_detection() {
     )));
 }
 
-// ---------------------------------------------------------------- real tmpfs
-
-/// A real size-capped tmpfs mounted on a temp dir (root only). `None` when the mount is
-/// not permitted, so callers can skip.
 pub(crate) struct Tmpfs {
     dir: PathBuf,
     _guard: Option<tempfile::TempDir>,
 }
 
 impl Tmpfs {
-    /// Mount on a fresh temp dir.
     pub(crate) fn mount(size_mb: u32) -> Option<Tmpfs> {
         let guard = tempfile::tempdir().ok()?;
         let mut t = Self::mount_at(guard.path(), size_mb)?;
@@ -486,7 +468,6 @@ impl Tmpfs {
         Some(t)
     }
 
-    /// Mount on an existing directory.
     pub(crate) fn mount_at(dir: &Path, size_mb: u32) -> Option<Tmpfs> {
         #[cfg(target_os = "linux")]
         {
@@ -522,8 +503,6 @@ impl Drop for Tmpfs {
     }
 }
 
-/// Real ENOSPC on a 32 MiB tmpfs: run with `cargo test -p sweep-core -- --ignored tmpfs`
-/// as root (scripts/check.sh does).
 #[test]
 #[ignore = "needs root and the ability to mount a tmpfs"]
 fn tmpfs_free_space_wipe_end_to_end() {
@@ -539,7 +518,6 @@ fn tmpfs_free_space_wipe_end_to_end() {
 
     let checked = AtomicUsize::new(0);
     let hook = |p: &freespace::PassDone<'_>| {
-        // The disk is really full at this point.
         let free = freespace::RealFs.free_space(p.dir).unwrap();
         assert!(free < 64 * 1024, "pass {}: {free} bytes still free", p.pass);
         let f = &p.files[0];
@@ -569,7 +547,6 @@ fn tmpfs_free_space_wipe_end_to_end() {
         r.bytes_per_pass
     );
 
-    // afterwards: everything back, nothing left
     assert_eq!(entries(&mount), vec!["user-file.txt"]);
     let free1 = freespace::RealFs.free_space(&mount).unwrap();
     assert!(
@@ -579,8 +556,6 @@ fn tmpfs_free_space_wipe_end_to_end() {
     assert_eq!(fs::read(mount.join("user-file.txt")).unwrap(), b"keep me");
 }
 
-/// A 16 MiB ext4 image on a loop device (root only): a real journaling filesystem with
-/// metadata and reserved blocks. `None` when loop mounts or `mkfs.ext4` are unavailable.
 struct Ext4Loop {
     mount: PathBuf,
     _dir: tempfile::TempDir,
@@ -668,7 +643,6 @@ fn tmpfs_cancel_and_stale_recovery() {
     let mount = mnt.path().to_path_buf();
     let free0 = freespace::RealFs.free_space(&mount).unwrap();
 
-    // cancel while the disk is being filled
     let token = CancelToken::new();
     let t2 = token.clone();
     let job = Job::new(token, move |e| {
@@ -681,7 +655,6 @@ fn tmpfs_cancel_and_stale_recovery() {
     assert!(entries(&mount).is_empty());
     assert!(freespace::RealFs.free_space(&mount).unwrap() + 8192 >= free0);
 
-    // a crashed run: a stale folder that fills the disk; the next run cleans it first
     let stale = mount.join(format!("{WIPE_PREFIX}0011223344556677"));
     fs::create_dir_all(&stale).unwrap();
     let mut f = File::create(stale.join("fill-000000.bin")).unwrap();
@@ -701,16 +674,11 @@ fn tmpfs_cancel_and_stale_recovery() {
     assert!(entries(&mount).is_empty());
 }
 
-// ---------------------------------------------------------------- devices (fake sysfs)
-
 fn write_file(p: &Path, s: &str) {
     fs::create_dir_all(p.parent().unwrap()).unwrap();
     fs::write(p, s).unwrap();
 }
 
-/// sda (system: partitions mounted at / and /boot/efi), sdb (USB stick: sdb1 mounted),
-/// sdc (idle), sdd (idle, sdd1 is an LVM PV with a holder), sde (idle, swap on sde1),
-/// plus loop0 / zram0 which must not be listed.
 fn fake_machine(ctx: &Ctx) {
     let root = &ctx.env.root;
     let dev = |n: &str| {
@@ -807,7 +775,6 @@ fn list_devices_api_flags_system_and_in_use_disks() {
     assert_eq!(d[2]["mounts"].as_array().unwrap().len(), 0);
     assert_eq!(d[4]["swap"], true);
     assert_eq!(d[1]["removable"], true);
-    // other platforms report "not supported" rather than guessing
     let mut win = ctx.clone();
     win.env.os = Os::Windows;
     let v = dispatch(&win, "wiper.list_devices", json!({}), &Job::detached()).unwrap();
@@ -816,7 +783,6 @@ fn list_devices_api_flags_system_and_in_use_disks() {
 
 #[test]
 fn a_root_filesystem_reported_as_dev_root_is_recognised_by_device_number() {
-    // Raspberry-Pi style: /proc/mounts says `/dev/root`, which is no device node we know.
     let (_d, ctx) = bed();
     let root = &ctx.env.root;
     let sys = root.join("sys/block/mmcblk0");
@@ -871,8 +837,6 @@ fn a_drive_is_refused_when_the_mount_list_cannot_be_read() {
     assert_eq!(e.code, ErrorCode::PermissionDenied);
     assert!(e.message.contains("cannot read the list of mounted"), "{e}");
 }
-
-// ---------------------------------------------------------------- wipe_drive
 
 struct FakeBackend {
     devices: Vec<DeviceState>,
@@ -1063,7 +1027,6 @@ fn single_pass_is_random_and_covers_every_byte() {
     )
     .unwrap();
     let data = fs::read(&b.backend.file).unwrap();
-    // 0xAA can occur by chance, but a whole 4 KiB block of it cannot
     for chunk in data.chunks(4096) {
         assert!(chunk.iter().any(|x| *x != 0xAA));
     }
@@ -1226,7 +1189,6 @@ fn real_backend_refuses_the_fake_system_disk_and_mounted_disks() {
         assert_eq!(e.code, ErrorCode::PermissionDenied, "{name}: {e}");
         assert!(e.message.contains(needle), "{name}: {e}");
     }
-    // wrong confirm on an idle disk
     let d = dev("sdc");
     let e = dispatch(
         &ctx,
@@ -1236,8 +1198,6 @@ fn real_backend_refuses_the_fake_system_disk_and_mounted_disks() {
     )
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidParams);
-    // an idle disk that does not exist as a node: reaches the open step and fails there
-    // without writing anything (or is refused for lack of privileges when not root)
     let e = dispatch(
         &ctx,
         "wiper.wipe_drive",
@@ -1251,8 +1211,6 @@ fn real_backend_refuses_the_fake_system_disk_and_mounted_disks() {
     );
     assert!(!Path::new(&d).exists());
 }
-
-// ---------------------------------------------------------------- macOS
 
 fn mac_ctx(runner: &MockRunner) -> Ctx {
     let d = tempfile::tempdir().unwrap();
@@ -1355,7 +1313,6 @@ fn macos_refuses_the_boot_disk_and_bad_input_without_erasing() {
     for (p, code) in bad {
         assert_eq!(mac_wipe(&m, true, p.clone()).unwrap_err().code, code, "{p}");
     }
-    // not elevated
     let e = mac_wipe(
         &m,
         false,
@@ -1371,7 +1328,7 @@ fn macos_refuses_the_boot_disk_and_bad_input_without_erasing() {
 
 #[test]
 fn macos_fails_closed_when_the_boot_disk_is_unknown() {
-    let m = MockRunner::new(); // diskutil is not available at all
+    let m = MockRunner::new();
     let e = mac_wipe(
         &m,
         true,
@@ -1427,8 +1384,6 @@ fn macos_stops_when_the_disk_cannot_be_unmounted_or_is_not_whole() {
     assert!(erase_calls(&m).is_empty());
 }
 
-// ---------------------------------------------------------------- list_drives
-
 #[test]
 fn list_drives_marks_the_volume_holding_the_root_as_system() {
     let (_d, ctx) = bed();
@@ -1441,7 +1396,6 @@ fn list_drives_marks_the_volume_holding_the_root_as_system() {
         assert!(dr["total"].as_u64().unwrap() >= dr["available"].as_u64().unwrap());
         if dr["isSystem"] == true {
             system += 1;
-            // the test root lives in a temp dir: its volume must be among the system ones
         }
     }
     let root = &ctx.env.root;

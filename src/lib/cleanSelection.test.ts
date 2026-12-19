@@ -1,3 +1,4 @@
+// Tests for cleanSelection.ts.
 import { describe, expect, it } from 'vitest';
 import type { AnalyzeItem, GroupInfo, RuleInfo, RulesListing } from '../api/cleaner';
 import {

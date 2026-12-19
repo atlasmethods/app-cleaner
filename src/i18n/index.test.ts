@@ -1,3 +1,4 @@
+// Tests for the i18n helpers.
 import { afterEach, describe, expect, it } from 'vitest';
 import en from './en.json';
 import { CATALOGS, LANGUAGES, getLanguage, setLanguage, t } from './index';

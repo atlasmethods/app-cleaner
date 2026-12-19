@@ -1,3 +1,4 @@
+// Category card for the home page.
 import {
   ChevronRight,
   CircleAlert,
@@ -37,11 +38,9 @@ const TONE_TEXT: Record<Tone, string> = {
 interface Props {
   category: HealthCategory;
   onOpen: () => void;
-  /** Shown from the previous scan. */
   stale?: boolean;
 }
 
-/** One category: icon, status (colour + icon + word), one-line summary. Tap for details. */
 export function CategoryCard({ category, onOpen, stale = false }: Props) {
   const Icon = CATEGORY_ICON[category.id];
   const StatusIcon = STATUS_ICON[category.status];

@@ -1,7 +1,4 @@
-//! Path templates: `{var}/rest/of/path`, with `*`-style globs allowed in components.
-//!
-//! Templates come only from the embedded rule files and are expanded only from
-//! [`Env`]; nothing a client sends is ever used as a template.
+// Path templates: `{var}/rest/of/path`, with `*`-style globs allowed in components.
 
 use globset::GlobBuilder;
 use std::fs;
@@ -10,7 +7,6 @@ use std::path::{Path, PathBuf};
 use crate::ctx::Env;
 use crate::features::cleaner::firefox;
 
-/// Every variable a template may start with.
 pub const VARS: &[&str] = &[
     "home",
     "config",
@@ -24,7 +20,6 @@ pub const VARS: &[&str] = &[
     "firefox_profile",
 ];
 
-/// Variables that only make sense on one OS: (variable, os name as used in rule files).
 pub const OS_ONLY_VARS: &[(&str, &str)] = &[
     ("appdata", "windows"),
     ("localappdata", "windows"),
@@ -33,7 +28,6 @@ pub const OS_ONLY_VARS: &[(&str, &str)] = &[
 
 const CASE_INSENSITIVE: bool = cfg!(any(windows, target_os = "macos"));
 
-/// Split `{var}/a/b` into (`var`, [`a`, `b`]). `Err` describes what is wrong.
 pub fn parse(t: &str) -> Result<(&str, Vec<&str>), String> {
     let rest = t
         .strip_prefix('{')
@@ -87,16 +81,12 @@ fn prefixes(env: &Env, var: &str) -> Vec<PathBuf> {
     }
 }
 
-/// An existing filesystem entry a template resolved to.
 #[derive(Debug)]
 pub struct Found {
     pub path: PathBuf,
-    /// `symlink_metadata` of `path` (links are never followed).
     pub meta: fs::Metadata,
 }
 
-/// Expand a template into existing entries, sorted by path. Directories reached through
-/// a glob component must be real directories (symlinked profile dirs are ignored).
 pub fn resolve(env: &Env, template: &str) -> Vec<Found> {
     let Ok((var, comps)) = parse(template) else {
         return Vec::new();
@@ -199,7 +189,6 @@ mod tests {
         );
         assert!(resolve(&e, "{config}/nothing/here").is_empty());
         assert_eq!(resolve(&e, "{home}").len(), 1);
-        // sys is the redirected root
         fs::create_dir_all(e.sys_path("/var/cache/apt/archives")).unwrap();
         assert_eq!(resolve(&e, "{sys}/var/cache/apt/archives").len(), 1);
     }

@@ -1,4 +1,4 @@
-//! Method registry and dispatcher shared by every transport.
+// Method registry and dispatcher shared by every transport.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -8,7 +8,6 @@ use crate::ctx::Ctx;
 use crate::error::{ApiError, ErrorCode, Result};
 use crate::job::{Job, ProgressEvent};
 
-/// An API method: JSON params in, JSON result out.
 pub type Handler = fn(&Ctx, Value, &Job) -> Result<Value>;
 
 #[derive(Default)]
@@ -21,13 +20,11 @@ impl Registry {
         Self::default()
     }
 
-    /// Register `name`. Panics on duplicates (programmer error caught by tests).
     pub fn add(&mut self, name: &'static str, handler: Handler) {
         let prev = self.handlers.insert(name, handler);
         assert!(prev.is_none(), "duplicate API method registered: {name}");
     }
 
-    /// Register every name in `names` as a not-yet-implemented stub.
     pub fn stubs(&mut self, names: &[&'static str]) {
         for n in names {
             self.add(n, not_implemented);
@@ -38,7 +35,6 @@ impl Registry {
         self.handlers.get(name).copied()
     }
 
-    /// Sorted method names.
     pub fn names(&self) -> Vec<&'static str> {
         let mut v: Vec<_> = self.handlers.keys().copied().collect();
         v.sort_unstable();
@@ -46,7 +42,6 @@ impl Registry {
     }
 }
 
-/// Handler used by planned-but-unbuilt methods. [`dispatch`] fills in the method name.
 pub fn not_implemented(_: &Ctx, _: Value, _: &Job) -> Result<Value> {
     Err(ApiError::not_implemented(""))
 }
@@ -55,8 +50,6 @@ fn methods_handler(_: &Ctx, _: Value, _: &Job) -> Result<Value> {
     Ok(json!(registry().names()))
 }
 
-/// Built-in diagnostic method: sleeps `ms` milliseconds (default 100) in 10ms steps,
-/// emitting progress and honoring cancellation. Used by transport tests.
 fn sleep_handler(_: &Ctx, params: Value, job: &Job) -> Result<Value> {
     let ms = params
         .get("ms")
@@ -76,7 +69,6 @@ fn sleep_handler(_: &Ctx, params: Value, job: &Job) -> Result<Value> {
     Ok(json!({ "slept": ms }))
 }
 
-/// Global registry, built once from every feature's `register`.
 pub fn registry() -> &'static Registry {
     static REG: OnceLock<Registry> = OnceLock::new();
     REG.get_or_init(|| {
@@ -88,7 +80,6 @@ pub fn registry() -> &'static Registry {
     })
 }
 
-/// Look up `method` and run it.
 pub fn dispatch(ctx: &Ctx, method: &str, params: Value, job: &Job) -> Result<Value> {
     let handler = registry()
         .get(method)
@@ -137,7 +128,6 @@ mod tests {
         for m in planned {
             assert!(registry().get(m).is_some(), "missing method {m}");
         }
-        // Every registered method belongs to a known namespace.
         let prefixes: Vec<&str> = crate::features::FEATURES.iter().map(|f| f.0).collect();
         for n in registry().names() {
             let ns = n.split('.').next().unwrap();

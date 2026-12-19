@@ -1,4 +1,4 @@
-//! macOS applications: `.app` bundles in `/Applications` and `~/Applications`.
+// macOS applications: `.app` bundles in `/Applications` and `~/Applications`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,6 @@ pub struct BundleInfo {
     pub bundle_id: String,
 }
 
-/// Read the interesting keys from an `Info.plist` (XML or binary).
 pub fn parse_info_plist(bytes: &[u8]) -> Option<BundleInfo> {
     let v = plist::Value::from_reader(std::io::Cursor::new(bytes)).ok()?;
     let d = v.as_dictionary()?;
@@ -36,8 +35,6 @@ pub fn parse_info_plist(bytes: &[u8]) -> Option<BundleInfo> {
     })
 }
 
-/// The bundle id of a listed macOS app id (`macapp:<path>`) is not stored in the id, so
-/// leftover scans read it from the bundle when it still exists; otherwise from `id`.
 pub fn bundle_id_of(app: &Path) -> Option<String> {
     let bytes = fs::read(app.join("Contents").join("Info.plist")).ok()?;
     let info = parse_info_plist(&bytes)?;
@@ -48,7 +45,6 @@ fn is_apple(bundle_id: &str) -> bool {
     bundle_id.starts_with("com.apple.")
 }
 
-/// The `.app` folders directly inside `/Applications` and `~/Applications`.
 pub fn app_dirs(ctx: &Ctx) -> [PathBuf; 2] {
     [
         ctx.env.sys_path("/Applications"),
@@ -104,8 +100,6 @@ pub fn scan_apps(ctx: &Ctx, sizes: bool) -> Vec<Found> {
     v
 }
 
-/// AppleScript that moves `path` to the Trash through Finder (which also handles the
-/// authorization prompt for root-owned bundles).
 pub fn trash_script(path: &Path) -> String {
     format!(
         "tell application \"Finder\" to delete POSIX file \"{}\"",
@@ -113,7 +107,6 @@ pub fn trash_script(path: &Path) -> String {
     )
 }
 
-/// Check `path` is a real (non-symlink) `.app` directly inside one of the application folders.
 pub fn validate_app_path(ctx: &Ctx, path: &Path) -> Result<PathBuf, String> {
     let name = path
         .file_name()
@@ -248,7 +241,6 @@ mod tests {
         fs::create_dir_all(&sys).unwrap();
         let app = make_app(&sys, "Firefox", None);
         assert!(validate_app_path(&c, &app).is_ok());
-        // wrong extension, nested, outside, missing
         assert!(validate_app_path(&c, &sys.join("Firefox")).is_err());
         assert!(validate_app_path(&c, &app.join("Contents/MacOS")).is_err());
         let other = c.env.home.join("Downloads");

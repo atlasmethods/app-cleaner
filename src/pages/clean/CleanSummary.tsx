@@ -1,3 +1,4 @@
+// Clean summary for the clean page.
 import { CheckCircle2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { CleanReport, RuleClean } from '../../api/cleaner';
@@ -7,7 +8,6 @@ import { describeCounts, formatBytes } from '../../lib/format';
 
 interface Props {
   report: CleanReport;
-  /** ruleId -> "Group - Name" for display. */
   names: Record<string, string>;
 }
 

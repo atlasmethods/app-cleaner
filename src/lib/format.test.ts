@@ -1,3 +1,4 @@
+// Tests for format.ts.
 import { describe, expect, it } from 'vitest';
 import { formatBytes, formatDuration, percent } from './format';
 

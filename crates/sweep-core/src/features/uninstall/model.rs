@@ -1,4 +1,4 @@
-//! Wire and internal types of the uninstall feature.
+// Wire and internal types of the uninstall feature.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -17,17 +17,13 @@ pub enum Source {
     Brew,
 }
 
-/// One installed application as shown in the list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppEntry {
-    /// Stable id: `<kind>:<key>`, e.g. `dpkg:firefox`, `flatpak:org.gimp.GIMP`,
-    /// `windows:hklm64:{GUID}`, `macapp:/Applications/Foo.app`, `brew-cask:firefox`.
     pub id: String,
     pub name: String,
     pub version: String,
     pub publisher: String,
-    /// `YYYY-MM-DD` when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install_date: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -36,21 +32,15 @@ pub struct AppEntry {
     pub uninstallable: bool,
     pub can_repair: bool,
     pub can_modify: bool,
-    /// Essential / required packages, Windows `SystemComponent=1`, Apple apps. Hidden by
-    /// default in the UI and refused by `uninstall.run` unless `force` is set.
     pub is_system: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
 }
 
-/// Which registry hive/view an Uninstall key lives in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hive {
-    /// `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
     Hklm64,
-    /// `HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`
     Hklm32,
-    /// `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
     Hkcu,
 }
 
@@ -70,7 +60,6 @@ impl Hive {
             _ => None,
         }
     }
-    /// Full path as understood by `reg.exe`.
     pub fn reg_path(self, key: &str) -> String {
         let base = match self {
             Hive::Hklm64 => r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
@@ -84,7 +73,6 @@ impl Hive {
     }
 }
 
-/// What has to be done to remove/repair an entry (never sent to the client).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Dpkg(String),
@@ -105,11 +93,9 @@ pub struct WinAction {
     pub uninstall_string: Option<String>,
     pub quiet_uninstall_string: Option<String>,
     pub modify_path: Option<String>,
-    /// `{GUID}` when the key is a Windows Installer product code.
     pub msi_product_code: Option<String>,
 }
 
-/// A listed application together with the private data needed to act on it.
 #[derive(Debug, Clone)]
 pub struct Found {
     pub entry: AppEntry,
@@ -138,17 +124,14 @@ impl Found {
     }
 }
 
-/// A folder or file that an uninstalled application left behind.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Leftover {
     pub path: String,
     pub size_bytes: u64,
-    /// `config` | `cache` | `data` | `launcher` | `prefs` | `logs`
     pub kind: String,
 }
 
-/// Outcome of `uninstall.run` / `uninstall.repair`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunResult {
@@ -158,18 +141,14 @@ pub struct RunResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
     pub message: String,
-    /// Other packages the package manager would remove together with this one; when
-    /// non-empty and `force` was not set nothing has been executed.
     #[serde(default)]
     pub also_removes: Vec<String>,
     #[serde(default)]
     pub needs_force: bool,
     #[serde(default)]
     pub reboot_required: bool,
-    /// Leftover scan after a successful uninstall.
     #[serde(default)]
     pub leftovers: Vec<Leftover>,
-    /// macOS bundle identifier of the removed app (needed to find its preferences).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle_id: Option<String>,
 }

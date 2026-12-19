@@ -1,7 +1,5 @@
 #![cfg(unix)]
-//! Real-process checks of the background agent, scheduled cleans and run-at-startup, in a
-//! sandbox HOME. Nothing here can reach the real user's session: PATH holds only fake
-//! `systemctl` / `crontab` scripts (or nothing), and notifications are written to a file.
+// Real-process checks of the background agent, scheduled cleans and run-at-startup, in a sandbox HOME.
 
 use serde_json::{json, Value};
 use std::fs;
@@ -16,7 +14,6 @@ const BIN: &str = env!("CARGO_BIN_EXE_clearsweep");
 struct Box_ {
     dir: tempfile::TempDir,
     fx: Fixture,
-    /// Directory that is the whole PATH of every command.
     path_dir: PathBuf,
 }
 
@@ -73,7 +70,6 @@ impl Box_ {
         fs::write(&p, format!("#!/bin/sh\n{script}")).unwrap();
         fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
     }
-    /// Fake `systemctl` (user manager works) and `crontab`, logging to state/log.txt.
     fn fake_scheduler_tools(&self) {
         self.fake(
             "systemctl",
@@ -99,8 +95,6 @@ fn text(o: &Output) -> String {
     )
 }
 
-// ---------------------------------------------------------------- agent
-
 #[test]
 fn agent_once_cleans_only_the_browser_that_closed() {
     let b = sandbox();
@@ -116,7 +110,6 @@ fn agent_once_cleans_only_the_browser_that_closed() {
     let chrome_file = chrome.cache.join("Cache/Cache_Data/data_0");
     let ff_file = ff.cache.join("cache2/entries/AAAA1111");
 
-    // Chrome running, then closed for two polls; Firefox runs throughout.
     let out = b
         .cmd(Some("chrome,firefox;firefox;firefox"))
         .args(["agent", "--once"])
@@ -140,7 +133,6 @@ fn agent_once_cleans_only_the_browser_that_closed() {
     assert_eq!(h[0]["source"], "smart");
     assert_eq!(h[0]["ruleIds"], json!(["chrome.cache"]));
 
-    // Status file written and released.
     let s = b.call("smart_cleaning.status", Value::Null);
     assert_eq!(s["running"], false);
     assert!(s["lastAction"].as_str().unwrap().contains("Google Chrome"));
@@ -171,7 +163,6 @@ fn agent_once_notifies_and_auto_cleans_past_the_threshold() {
     let b = sandbox();
     let chrome = b.fx.populate_chromium(Chromium::Chrome, "Default");
     b.fx.file(chrome.cache.join("Cache/Cache_Data/big"), 2 * 1024 * 1024);
-    // Notify only: reported once, nothing deleted.
     b.call(
         "settings.set",
         json!({"selectedRules": ["chrome.cache"], "smart": {"enabled": true, "thresholdMb": 1}}),
@@ -184,7 +175,6 @@ fn agent_once_notifies_and_auto_cleans_past_the_threshold() {
         b.notes()
     );
     assert!(chrome.cache.join("Cache/Cache_Data/big").exists());
-    // With auto clean: removed.
     b.call("settings.set", json!({"smart": {"autoClean": true}}));
     let out = b.cmd(None).args(["agent", "--once"]).output().unwrap();
     assert!(out.status.success(), "{}", text(&out));
@@ -247,7 +237,6 @@ fn the_agent_loop_runs_until_sigterm_then_releases_the_lock() {
     let s = b.call("smart_cleaning.status", Value::Null);
     assert_eq!(s["running"], true);
     assert_eq!(s["pid"], child.id());
-    // A second agent exits immediately.
     let second = b.cmd(None).arg("agent").output().unwrap();
     assert!(second.status.success());
     assert!(text(&second).contains("already running"));
@@ -270,7 +259,6 @@ fn the_agent_loop_runs_until_sigterm_then_releases_the_lock() {
     assert_eq!(s["running"], false);
     let raw: Value = serde_json::from_slice(&fs::read(&status_file).unwrap()).unwrap();
     assert_eq!(raw["running"], false);
-    // The lock is free again.
     let out = b.cmd(None).args(["agent", "--once"]).output().unwrap();
     assert!(!text(&out).contains("already running"), "{}", text(&out));
 }
@@ -284,7 +272,6 @@ fn a_missing_notification_daemon_is_not_fatal() {
         "settings.set",
         json!({"selectedRules": ["chrome.cache"], "smart": {"enabled": true, "thresholdMb": 1}}),
     );
-    // No CLEARSWEEP_NOTIFY_FILE, no session bus.
     let out = b
         .cmd(None)
         .env_remove("CLEARSWEEP_NOTIFY_FILE")
@@ -295,8 +282,6 @@ fn a_missing_notification_daemon_is_not_fatal() {
     assert!(out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("ClearSweep found"), "{}", text(&out));
 }
-
-// ---------------------------------------------------------------- scheduled cleans
 
 fn add_chrome_schedule(b: &Box_) -> String {
     let v = b.call(
@@ -346,7 +331,6 @@ fn clean_with_schedule_edge_cases() {
     let id = add_chrome_schedule(&b);
     let file = chrome.cache.join("Cache/Cache_Data/data_0");
 
-    // Disabled: the OS job that outlived the disable does nothing, successfully.
     b.call("scheduler.set_enabled", json!({"id": id, "enabled": false}));
     let out = b
         .cmd(None)
@@ -357,7 +341,6 @@ fn clean_with_schedule_edge_cases() {
     assert!(text(&out).contains("disabled"), "{}", text(&out));
     assert!(file.exists());
 
-    // Unknown schedule: an error the OS job's log will show.
     let out = b
         .cmd(None)
         .args(["clean", "--auto", "--schedule", "0123456789abcdef"])
@@ -368,7 +351,6 @@ fn clean_with_schedule_edge_cases() {
     assert_eq!(v["code"], "NotFound");
     assert!(file.exists());
 
-    // --schedule and --rules together are refused by the argument parser.
     let out = b
         .cmd(None)
         .args([
@@ -384,7 +366,6 @@ fn clean_with_schedule_edge_cases() {
     assert_eq!(out.status.code(), Some(2));
     assert!(file.exists());
 
-    // --schedule needs --auto like every other clean.
     let out = b
         .cmd(None)
         .args(["clean", "--schedule", &id])
@@ -398,7 +379,6 @@ fn a_failing_scheduled_run_is_recorded_and_exits_1() {
     let b = sandbox();
     b.fx.populate_chromium(Chromium::Chrome, "Default");
     let id = add_chrome_schedule(&b);
-    // Break the schedule the way an edited file could.
     let path = b.base().join("data/schedules.json");
     let text_ = fs::read_to_string(&path)
         .unwrap()
@@ -461,7 +441,6 @@ fn schedule_add_writes_systemd_units_into_the_sandbox_home() {
 #[test]
 fn schedule_add_falls_back_to_crontab_and_preserves_other_lines() {
     let b = sandbox();
-    // systemctl exists but its user manager is not reachable (the situation in containers).
     b.fake("systemctl", "echo 'Failed to connect to bus' >&2\nexit 1\n");
     b.fake_crontab();
     fs::write(
@@ -488,7 +467,6 @@ fn schedule_add_falls_back_to_crontab_and_preserves_other_lines() {
     assert!(!b.base().join("home/.config/systemd").exists());
     assert_eq!(b.call("scheduler.backend", Value::Null)["kind"], "cron");
 
-    // Disable removes the line; enable puts it back; remove leaves the original text.
     b.call("scheduler.set_enabled", json!({"id": id, "enabled": false}));
     assert_eq!(
         fs::read_to_string(b.base().join("state/crontab")).unwrap(),
@@ -507,14 +485,13 @@ fn schedule_add_falls_back_to_crontab_and_preserves_other_lines() {
 
 #[test]
 fn without_systemd_or_cron_the_backend_is_unavailable_and_schedules_still_save() {
-    let b = sandbox(); // empty PATH
+    let b = sandbox();
     let backend = b.call("scheduler.backend", Value::Null);
     assert_eq!(backend["kind"], "none");
     assert_eq!(backend["available"], false);
     let id = add_chrome_schedule(&b);
     assert_eq!(b.call("scheduler.list", Value::Null)[0]["id"], id.as_str());
     assert!(!b.base().join("home/.config/systemd").exists());
-    // Run now still works.
     let chrome = b.fx.populate_chromium(Chromium::Chrome, "Default");
     b.call("scheduler.run_now", json!({"id": id}));
     assert!(!chrome.cache.join("Cache/Cache_Data/data_0").exists());
@@ -542,8 +519,6 @@ fn on_login_schedules_are_xdg_autostart_entries() {
     assert!(!p.exists());
 }
 
-// ---------------------------------------------------------------- run at startup
-
 #[test]
 fn run_at_startup_installs_an_autostart_entry_that_runs_the_agent() {
     let b = sandbox();
@@ -556,7 +531,6 @@ fn run_at_startup_installs_an_autostart_entry_that_runs_the_agent() {
     assert!(t.contains(&format!("Exec={BIN} agent\n")), "{t}");
     assert!(t.contains("X-GNOME-Autostart-enabled=true") && t.contains("NoDisplay=true"));
     assert_eq!(b.call("settings.get", Value::Null)["runAtStartup"], true);
-    // Removed by hand: settings.get tells the truth.
     fs::remove_file(&entry).unwrap();
     assert_eq!(b.call("settings.get", Value::Null)["runAtStartup"], false);
     b.call("settings.set", json!({"runAtStartup": true}));
@@ -567,7 +541,6 @@ fn run_at_startup_installs_an_autostart_entry_that_runs_the_agent() {
 
 #[test]
 fn the_desktop_binary_name_contract_headless_commands() {
-    // The desktop executable delegates exactly these subcommands to `sweep_cli::run`.
     for c in ["clean", "analyze", "agent", "call"] {
         assert!(sweep_cli::is_headless_command(c), "{c}");
     }

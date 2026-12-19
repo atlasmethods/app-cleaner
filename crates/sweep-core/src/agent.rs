@@ -1,19 +1,4 @@
-//! The background agent: a small state machine that watches junk size, browser windows,
-//! sleeping apps and scheduled cleans. It owns no thread and never sleeps: a driver (the
-//! CLI's `agent` command, or the desktop app's background thread) calls [`Agent::tick`]
-//! about once a second and the agent decides what is due.
-//!
-//! Tasks (all read the saved settings each time they run, so changes apply without a restart):
-//! - every `smart.checkIntervalMinutes`: measure the junk the enabled rules would remove and,
-//!   past the threshold, notify (rate limited) and/or auto-clean;
-//! - every 10 s: watch the browsers listed in `smart.cleanOnBrowserClose`; when one has been
-//!   closed for two consecutive polls, clean that browser's enabled rules;
-//! - every `smart.enforceSleepMinutes`: `optimizer.enforce` (keeps sleeping apps asleep);
-//! - every minute: catch up scheduled cleans the OS scheduler missed.
-//!
-//! Only one agent runs per user: [`AgentLock`] is an exclusive lock on `<data>/agent.lock`,
-//! released by the OS when the process exits, however it exits. Progress is published in
-//! `<data>/agent-status.json`.
+// The background agent: a small state machine that watches junk size, browser windows, sleeping apps and scheduled cleans.
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -37,22 +22,16 @@ use crate::procs::ProcInfo;
 
 pub const LOCK_FILE: &str = "agent.lock";
 pub const STATUS_FILE: &str = "agent-status.json";
-/// How often browsers are polled.
 pub const POLL_MS: u64 = 10_000;
-/// A browser must stay closed for this many consecutive polls before it is cleaned.
 pub const CLOSED_POLLS: u8 = 2;
-/// Junk notifications are limited to one per this long...
 pub const NOTIFY_GAP_MS: u64 = 12 * 60 * 60 * 1000;
-/// ...unless the junk has grown by more than this factor since the last one.
 pub const NOTIFY_GROWTH: f64 = 1.5;
 const SCHEDULE_POLL_MS: u64 = 60_000;
 
-/// Sends a desktop notification. Implementations must never panic; failures are theirs to log.
 pub trait Notifier: Send + Sync {
     fn notify(&self, title: &str, body: &str);
 }
 
-/// Drops every notification.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NullNotifier;
 
@@ -60,9 +39,6 @@ impl Notifier for NullNotifier {
     fn notify(&self, _title: &str, _body: &str) {}
 }
 
-// ---------------------------------------------------------------- lock + status
-
-/// Exclusive single-instance lock. Dropping it (or exiting) releases it.
 #[derive(Debug)]
 pub struct AgentLock {
     _file: File,
@@ -79,7 +55,6 @@ fn lock_file(ctx: &Ctx) -> Result<File> {
 }
 
 impl AgentLock {
-    /// `Ok(None)` when another agent holds the lock.
     pub fn try_acquire(ctx: &Ctx) -> Result<Option<AgentLock>> {
         let file = lock_file(ctx)?;
         match fs4::FileExt::try_lock(&file) {
@@ -90,7 +65,6 @@ impl AgentLock {
     }
 }
 
-/// Is an agent (in this or another process) holding the lock right now?
 pub fn agent_running(ctx: &Ctx) -> bool {
     matches!(AgentLock::try_acquire(ctx), Ok(None))
 }
@@ -101,16 +75,12 @@ pub struct AgentStatus {
     pub running: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
-    /// RFC 3339: when this agent started.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
-    /// RFC 3339: the last junk check.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_check: Option<String>,
-    /// Junk found by the last check.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_junk_bytes: Option<u64>,
-    /// What the agent last did, in words ("Cleaned 1.2 GB").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_action: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -127,8 +97,6 @@ fn write_status(ctx: &Ctx, s: &AgentStatus) {
     }
 }
 
-/// The published status. `running` is verified against the lock, so a crashed agent's
-/// leftover file never claims to be running.
 pub fn read_status(ctx: &Ctx) -> AgentStatus {
     let mut s: AgentStatus = fs::read(status_path(ctx))
         .ok()
@@ -140,8 +108,6 @@ pub fn read_status(ctx: &Ctx) -> AgentStatus {
     }
     s
 }
-
-// ---------------------------------------------------------------- state machine
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -156,8 +122,6 @@ pub enum Event {
 
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
-    /// Wait this long after start before the first junk check / enforce / schedule pass
-    /// (browser polling starts at once so the first observation is a baseline).
     pub startup_delay_ms: u64,
     pub poll_ms: u64,
 }
@@ -230,7 +194,6 @@ impl Agent {
         }
     }
 
-    /// Cancelling this stops a running clean / scan promptly (shutdown).
     pub fn cancel_token(&self) -> CancelToken {
         self.cancel.clone()
     }
@@ -259,7 +222,6 @@ impl Agent {
         }
     }
 
-    /// Run whatever is due now.
     pub fn tick(&mut self) -> Vec<Event> {
         let now = self.clock.now_ms();
         let mut ev = Vec::new();
@@ -290,8 +252,6 @@ impl Agent {
         ev
     }
 
-    /// One iteration of every task, ignoring cadence (`clearsweep agent --once`, tests).
-    /// Browsers are polled `polls` times back to back so a close can be observed.
     pub fn run_once(&mut self, polls: u32) -> Vec<Event> {
         let s = settings::load(&self.ctx);
         let mut ev = Vec::new();
@@ -305,7 +265,6 @@ impl Agent {
         ev
     }
 
-    /// Mark the agent as stopped in the status file.
     pub fn shutdown(&mut self) {
         self.status.running = false;
         self.status.pid = None;
@@ -319,8 +278,6 @@ impl Agent {
             self.dirty = false;
         }
     }
-
-    // ------------------------------------------------------------ junk
 
     fn check_junk(&mut self, s: &Settings, ev: &mut Vec<Event>) {
         if !s.smart.enabled {
@@ -383,8 +340,6 @@ impl Agent {
         }
     }
 
-    // ------------------------------------------------------------ browsers
-
     fn poll_browsers(&mut self, s: &Settings, ev: &mut Vec<Event>) {
         if !s.smart.enabled || s.smart.clean_on_browser_close.is_empty() {
             self.watch.clear();
@@ -402,7 +357,7 @@ impl Agent {
                 .filter(|r| r.category == Category::Browser && &r.group == group)
                 .peekable();
             if in_group.peek().is_none() {
-                continue; // that browser has no rules on this system
+                continue;
             }
             let running = in_group.any(|r| apps::is_running(r, os, &procs));
             let w = self.watch.entry(group.clone()).or_default();
@@ -468,8 +423,6 @@ impl Agent {
         }
     }
 
-    // ------------------------------------------------------------ enforce / schedules
-
     fn enforce(&mut self, ev: &mut Vec<Event>) {
         match crate::api::dispatch(&self.ctx, "optimizer.enforce", Value::Null, &self.job()) {
             Ok(v) => {
@@ -508,14 +461,12 @@ impl Agent {
     }
 }
 
-/// Drive `agent` until `stop` is set: tick about once a second.
 pub fn run_loop(agent: &mut Agent, stop: &AtomicBool, mut on_events: impl FnMut(&[Event])) {
     while !stop.load(Ordering::SeqCst) {
         let ev = agent.tick();
         if !ev.is_empty() {
             on_events(&ev);
         }
-        // Sleep in short slices so a stop request is honoured quickly.
         for _ in 0..10 {
             if stop.load(Ordering::SeqCst) {
                 break;

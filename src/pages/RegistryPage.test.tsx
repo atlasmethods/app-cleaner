@@ -1,3 +1,4 @@
+// Tests for RegistryPage.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -170,7 +171,7 @@ describe('fixing', () => {
     const user = await scan();
     await user.click(screen.getByTestId('registry-fix'));
     expect(screen.getByTestId('confirm-sheet')).toHaveTextContent('backup');
-    expect(api.current.paramsOf('registry_cleaner.fix')).toEqual([]); // nothing before confirming
+    expect(api.current.paramsOf('registry_cleaner.fix')).toEqual([]);
     await user.click(screen.getByTestId('confirm-sheet-confirm'));
     await screen.findByTestId('registry-fix-result');
     expect(api.current.paramsOf('registry_cleaner.fix')).toEqual([
@@ -181,7 +182,6 @@ describe('fixing', () => {
       },
     ]);
     expect(screen.getByTestId('registry-fix-summary')).toHaveTextContent('Fixed 3.');
-    // fixed items leave the list, the unfixed one stays
     expect(screen.queryByTestId('issue-a1')).toBeNull();
     expect(screen.getByTestId('issue-c1')).toBeInTheDocument();
   });
@@ -233,7 +233,6 @@ describe('fixing', () => {
     await user.click(screen.getByTestId('confirm-sheet-confirm'));
     expect(await screen.findByTestId('error-banner')).toHaveTextContent('nothing was changed');
     expect(screen.queryByTestId('registry-fix-result')).toBeNull();
-    // the list is still there so the user can retry
     expect(screen.getByTestId('issue-a1')).toBeInTheDocument();
   });
 });

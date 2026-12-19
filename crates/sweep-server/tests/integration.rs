@@ -1,3 +1,4 @@
+// Integration tests for the local HTTP server: token checks and API routes.
 use serde_json::{json, Value};
 use std::time::Duration;
 use sweep_server::{serve, ServeOptions, ServerHandle};
@@ -84,7 +85,6 @@ async fn wrong_token_is_401_on_every_api_route() {
             .unwrap();
         assert_eq!(r.status(), 401, "{path}");
     }
-    // same length, one char off
     let almost = format!("{}X", &TOKEN[..TOKEN.len() - 1]);
     let r = f
         .client
@@ -107,7 +107,6 @@ async fn bad_host_is_403_everywhere() {
         .await
         .unwrap();
     assert_eq!(r.status(), 403);
-    // right host, wrong port
     let r = f
         .call_req("api.methods", Value::Null)
         .header("Host", "127.0.0.1:1")
@@ -115,7 +114,6 @@ async fn bad_host_is_403_everywhere() {
         .await
         .unwrap();
     assert_eq!(r.status(), 403);
-    // static route is protected too
     let r = f
         .client
         .get(f.url("/"))
@@ -124,7 +122,6 @@ async fn bad_host_is_403_everywhere() {
         .await
         .unwrap();
     assert_eq!(r.status(), 403);
-    // localhost:<port> is accepted
     let r = f
         .call_req("api.methods", Value::Null)
         .header("Host", format!("localhost:{}", f.handle.port))
@@ -251,7 +248,6 @@ async fn cancel_endpoint_stops_running_call() {
     assert_eq!(last["error"]["code"], "Cancelled");
     assert!(started.elapsed() < Duration::from_secs(10));
 
-    // cancelling an unknown id is not an error
     let r = f
         .client
         .post(f.url("/api/cancel"))
@@ -289,7 +285,7 @@ async fn static_files_and_spa_fallback() {
         .unwrap();
     assert_ne!(r.status(), 200);
     let r = f.client.get(f.url("/api/unknown")).send().await.unwrap();
-    assert_eq!(r.status(), 401); // /api is never served static content
+    assert_eq!(r.status(), 401);
     f.handle.shutdown();
 }
 

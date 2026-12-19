@@ -1,14 +1,4 @@
-//! Grouping startup items and running processes into "apps".
-//!
-//! An app is a user-facing program, identified by a normalised executable name (or, on
-//! macOS, the outermost `.app` bundle). It gets:
-//! - the user-level startup items that launch it (`startupIds`, systemd user units as
-//!   `serviceIds`),
-//! - its running processes (matched strictly, see [`impact::proc_matches`]).
-//!
-//! Never part of an app: critical startup items, the desktop session (compositor, shell,
-//! audio server, `explorer.exe`, `Finder`, `Dock`, `WindowServer`...), terminals, ClearSweep
-//! itself and any other user's processes.
+// Grouping startup items and running processes into "apps".
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -20,9 +10,6 @@ use crate::features::startup::model::{Entry, Kind};
 use crate::features::startup::needs_admin;
 use crate::procs::ProcDetail;
 
-/// Process names that belong to the desktop session or would take ClearSweep (or the
-/// terminal it was started from) down with them. Compared lower-case, exact or as a prefix
-/// where the entry ends in `*`.
 const SESSION_PROCESSES: &[&str] = &[
     "systemd",
     "systemd-*",
@@ -122,7 +109,6 @@ pub fn is_session_process(p: &ProcDetail) -> bool {
         })
 }
 
-/// Security software is never put to sleep.
 const SECURITY_EXACT: &[&str] = &[
     "avg",
     "avp",
@@ -188,7 +174,6 @@ pub fn is_security_software(key_or_name: &str) -> bool {
     SECURITY_EXACT.contains(&k.as_str()) || SECURITY_FRAGMENTS.iter().any(|f| k.contains(f))
 }
 
-/// `.../Foo.app/Contents/...` -> `Foo`, the outermost bundle.
 pub fn bundle_name(exe: &str) -> Option<String> {
     let norm = exe.replace('\\', "/");
     let i = norm.find(".app/")?;
@@ -224,7 +209,6 @@ const GENERIC_LAUNCHERS: &[&str] = &[
     "rundll32.exe",
 ];
 
-/// The real target of a `flatpak run app.id`, `snap run app`, `gtk-launch app` command.
 fn launcher_target(command: &str) -> Option<String> {
     let toks = crate::features::startup::impact::split_words(command);
     let first = toks.first()?;
@@ -240,7 +224,6 @@ fn launcher_target(command: &str) -> Option<String> {
     }
 }
 
-/// App key of a startup entry.
 pub fn entry_app_key(e: &Entry) -> String {
     if let Some(exe) = &e.exe {
         if let Some(b) = bundle_name(exe) {
@@ -259,7 +242,6 @@ pub fn entry_app_key(e: &Entry) -> String {
     base_key(&e.item.name)
 }
 
-/// Can the optimizer manage this item? User-level, not critical, switchable, no admin needed.
 pub fn eligible(e: &Entry) -> bool {
     !e.item.critical
         && e.item.can_disable
@@ -270,7 +252,6 @@ pub fn eligible(e: &Entry) -> bool {
         )
 }
 
-/// What `entry_app_key` groups: eligible and not a service that is not a user unit.
 pub fn is_app_item(e: &Entry) -> bool {
     eligible(e)
 }
@@ -314,7 +295,6 @@ struct CatalogApp {
     hint: String,
 }
 
-/// Desktop entries of installed applications (Linux). Only the executable, name and icon.
 fn linux_catalog(ctx: &Ctx) -> Vec<CatalogApp> {
     let dirs = [
         ctx.env.sys_path("/usr/share/applications"),
@@ -381,7 +361,6 @@ fn key_of_proc(os: Os, p: &ProcDetail) -> String {
     base_key(p.exe.as_deref().unwrap_or(&p.name))
 }
 
-/// Group `entries` and `procs` into apps. `own_pid` is excluded.
 pub fn build_apps(ctx: &Ctx, entries: &[Entry], procs: &[ProcDetail], own_pid: u32) -> Vec<App> {
     let os = ctx.env.os;
     let mut builders: BTreeMap<String, Builder> = BTreeMap::new();
@@ -430,7 +409,6 @@ pub fn build_apps(ctx: &Ctx, entries: &[Entry], procs: &[ProcDetail], own_pid: u
 
     for p in candidates {
         let pkey = key_of_proc(os, p);
-        // 1. an app that already exists
         let target = if builders.contains_key(&pkey) {
             Some(pkey.clone())
         } else {
@@ -445,7 +423,6 @@ pub fn build_apps(ctx: &Ctx, entries: &[Entry], procs: &[ProcDetail], own_pid: u
             }
             continue;
         }
-        // 2. a program with a desktop entry / app bundle / installed program
         let created = match os {
             Os::Linux => catalog.iter().find(|c| proc_matches(&c.hint, p)).map(|c| {
                 let mut b = Builder::new(&c.name);

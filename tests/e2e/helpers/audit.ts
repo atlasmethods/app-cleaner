@@ -1,22 +1,15 @@
+// Page audit helpers for end-to-end tests (accessibility and contrast checks).
 import type { Locator, Page } from '@playwright/test';
 
 export interface AuditResult {
-  /** Visible elements that extend past the viewport (clipped content or a horizontal scrollbar). */
   overflow: string[];
-  /** Interactive elements smaller than 40x40 CSS px (checkbox/radio inputs count their label). */
   smallTargets: string[];
-  /** Buttons / links / controls without an accessible name. */
   unnamed: string[];
-  /** Text fields and selects without a bound label or aria-label. */
   unlabeled: string[];
   documentScrollWidth: number;
   viewportWidth: number;
 }
 
-/**
- * Runs in the page: structural accessibility / layout checks that must hold on every screen.
- * `scope` restricts the checks to a subtree (for example an open dialog).
- */
 export async function auditPage(page: Page, scope?: string): Promise<AuditResult> {
   return page.evaluate((scopeSel) => {
     const root: ParentNode = scopeSel ? (document.querySelector(scopeSel) ?? document) : document;
@@ -61,7 +54,6 @@ export async function auditPage(page: Page, scope?: string): Promise<AuditResult
       const r = el.getBoundingClientRect();
       let ok = big(r);
       if (!ok && el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
-        // A label around (or bound to) the input is an equally good touch target.
         const label = el.closest('label') ?? el.labels?.[0];
         if (label) ok = big(label.getBoundingClientRect());
       }
@@ -114,7 +106,6 @@ export async function auditPage(page: Page, scope?: string): Promise<AuditResult
   }, scope ?? null);
 }
 
-/** Human readable failure list, empty when everything holds. */
 export function auditProblems(a: AuditResult): string[] {
   const out: string[] = [];
   if (a.documentScrollWidth > a.viewportWidth) out.push(`document scrolls horizontally (${a.documentScrollWidth} > ${a.viewportWidth})`);
@@ -125,11 +116,6 @@ export function auditProblems(a: AuditResult): string[] {
   return out;
 }
 
-/**
- * Behaviour every open sheet must have: inside the viewport, scrollable (or scrolling its body)
- * when tall, focus moves in and is trapped, the page behind cannot scroll, Escape closes it and
- * focus returns to the control that opened it. `opener` is that control's locator.
- */
 export async function checkSheet(page: Page, opener: Locator): Promise<void> {
   const { expect } = await import('@playwright/test');
   const dialog = page.getByRole('dialog');
@@ -153,7 +139,6 @@ export async function checkSheet(page: Page, opener: Locator): Promise<void> {
   await page.keyboard.press('Shift+Tab');
   expect(await inside(), 'focus stays inside after Shift+Tab').toBe(true);
 
-  // Background: the page's scroller is locked and a wheel over the backdrop does nothing.
   const locked = await page.evaluate(() => getComputedStyle(document.querySelector('[data-scroll-root]')!).overflowY);
   expect(locked).toBe('hidden');
   const before = await page.evaluate(() => document.querySelector('[data-scroll-root]')!.scrollTop);
@@ -161,7 +146,6 @@ export async function checkSheet(page: Page, opener: Locator): Promise<void> {
   await page.mouse.wheel(0, 400);
   expect(await page.evaluate(() => document.querySelector('[data-scroll-root]')!.scrollTop)).toBe(before);
 
-  // A body taller than the sheet scrolls inside it.
   const scrolls = await dialog.evaluate((d) => {
     const el = [d, ...Array.from(d.querySelectorAll<HTMLElement>('*'))].find(
       (x) => ['auto', 'scroll'].includes(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight + 1,
@@ -177,11 +161,6 @@ export async function checkSheet(page: Page, opener: Locator): Promise<void> {
   await expect(opener).toBeFocused();
 }
 
-/**
- * Rendered text contrast (WCAG AA: 4.5:1, or 3:1 for large text), measured on the real page:
- * each element with its own text against the first opaque background behind it, translucent
- * fills composited. Disabled controls and anything faded with `opacity` are exempt.
- */
 export async function contrastProblems(page: Page, scope?: string): Promise<string[]> {
   return page.evaluate((scopeSel) => {
     const root: ParentNode = scopeSel ? (document.querySelector(scopeSel) ?? document) : document;

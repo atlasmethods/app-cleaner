@@ -1,3 +1,4 @@
+// End-to-end tests: clean.
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { callApi, expect, noHorizontalScroll, test } from './fixtures';
@@ -24,7 +25,6 @@ test.describe('cleaning', () => {
     const bookmarks = path.join(sandbox.chromeData(), 'Bookmarks');
     for (const f of [data0, keepme, bookmarks]) expect(existsSync(f), f).toBe(true);
 
-    // Exclude one file through the Settings UI.
     await app.getByTestId('tab-settings').click();
     await expect(app.getByTestId('page-settings')).toBeVisible();
     await app.getByTestId('exclude-pattern').fill(keepme);
@@ -38,18 +38,15 @@ test.describe('cleaning', () => {
     await expect(app.getByTestId('btn-clean')).toBeDisabled();
     await app.getByTestId('btn-analyze').click();
 
-    // Two Chrome profiles: 100 KiB + (100 KiB + 4 KiB keepme.bin of "Profile 1") = 204 KiB.
     await expect(app.getByTestId('result-chrome.cache')).toBeVisible();
     await expect(app.getByTestId('result-chrome.cache-size')).toHaveText('204 KB');
     await expect(app.getByTestId('result-chrome.cache')).toContainText('9 files');
     await expect(app.getByTestId('result-linux.temp')).toBeVisible();
-    // tapping a result reveals the files that would go
     await app.getByTestId('result-chrome.cache-toggle').click();
     await expect(app.getByTestId('result-chrome.cache-details')).toContainText('data_0');
     await expect(app.getByTestId('result-chrome.cache-details')).not.toContainText(path.join(sandbox.chromeCache(), 'Cache/Cache_Data/keepme.bin'));
     m = await noHorizontalScroll(app);
     expect(m.scrollWidth).toBeLessThanOrEqual(m.innerWidth);
-    // analysis is read-only
     expect(existsSync(data0)).toBe(true);
 
     await app.getByTestId('btn-clean').click();
@@ -58,7 +55,6 @@ test.describe('cleaning', () => {
     await expect(app.getByTestId('clean-summary')).toBeVisible();
     await expect(app.getByTestId('summary-chrome.cache')).toBeVisible();
 
-    // on disk
     expect(existsSync(data0)).toBe(false);
     expect(existsSync(path.join(sandbox.chromeCache(), 'Code Cache/js/index'))).toBe(false);
     expect(existsSync(path.join(sandbox.chromeCache('Profile 1'), 'Cache/Cache_Data/data_0'))).toBe(false);
@@ -66,16 +62,13 @@ test.describe('cleaning', () => {
     expect(existsSync(keepme2), 'not excluded: removed').toBe(false);
     expect(existsSync(bookmarks)).toBe(true);
     expect(existsSync(path.join(sandbox.chromeData(), 'Network/Cookies'))).toBe(true);
-    // other browsers were not selected
     expect(existsSync(path.join(sandbox.home, '.cache/microsoft-edge/Default/Cache/Cache_Data/data_0'))).toBe(true);
-    // old temp file gone, recent one kept
     const tmp = path.join(sandbox.dir, 'root', 'tmp');
     expect(existsSync(path.join(tmp, 'old-1.tmp'))).toBe(false);
     expect(existsSync(path.join(tmp, 'new.tmp'))).toBe(true);
     m = await noHorizontalScroll(app);
     expect(m.scrollWidth).toBeLessThanOrEqual(m.innerWidth);
 
-    // the run shows up in the history
     await app.getByTestId('history-link').click();
     await expect(app.getByTestId('page-clean-history')).toBeVisible();
     await expect(app.getByTestId('appbar-title')).toHaveText('History');
@@ -98,13 +91,11 @@ test.describe('cleaning', () => {
     const group = app.getByTestId('group-check-google-chrome');
     expect(await group.evaluate((el) => (el as HTMLInputElement).indeterminate)).toBe(true);
 
-    // enabling passwords needs an explicit confirmation
     await pw.click();
     await expect(app.getByTestId('confirm-sheet')).toContainText('permanently deletes every password');
     await app.getByTestId('confirm-sheet').getByRole('button', { name: 'Cancel' }).click();
     await expect(pw).not.toBeChecked();
 
-    // plain toggle persists
     await app.getByTestId('rule-chrome.history').uncheck();
     await expect
       .poll(async () => (await callApi<{ selectedRules: string[] }>(server, 'settings.get')).selectedRules ?? [])
@@ -129,7 +120,6 @@ test.describe('cookies', () => {
     await expect(app.getByTestId('cookies-keep')).toContainText('Cookies to keep');
     await expect(app.getByTestId('cookie-tracker.example')).toBeVisible();
 
-    // keep google.com (moves it, and accounts.google.com under it)
     await app.getByTestId('cookie-keep-google.com').click();
     await expect(app.getByTestId('keep-google.com')).toBeVisible();
     await expect(app.getByTestId('cookie-accounts.google.com')).toHaveCount(0);
@@ -138,7 +128,6 @@ test.describe('cookies', () => {
     let m = await noHorizontalScroll(app);
     expect(m.scrollWidth).toBeLessThanOrEqual(m.innerWidth);
 
-    // search
     await app.getByTestId('cookies-search').fill('tracker');
     await expect(app.getByTestId('cookie-tracker.example')).toBeVisible();
     await expect(app.getByTestId('cookie-notgoogle.com')).toHaveCount(0);
@@ -147,7 +136,6 @@ test.describe('cookies', () => {
     await app.getByTestId('tab-clean').click();
     await app.getByTestId('btn-analyze').click();
     await expect(app.getByTestId('result-chrome.cookies')).toBeVisible();
-    // Per Chrome profile (x2): tracker.example x2, github x1, notgoogle x1 = 4 rows -> 8
     await expect(app.getByTestId('result-chrome.cookies')).toContainText('8 entries');
     await app.getByTestId('btn-clean').click();
     await app.getByTestId('confirm-sheet-confirm').click();
@@ -156,7 +144,6 @@ test.describe('cookies', () => {
     const list = await callApi<CookieDomain[]>(server, 'cookies.list');
     const chromeDomains = list.filter((d) => d.browsers.includes('Google Chrome')).map((d) => d.domain).sort();
     expect(chromeDomains).toEqual(['accounts.google.com', 'google.com']);
-    // lookalike and tracker were deleted from Chrome, but other browsers were not selected
     expect(list.find((d) => d.domain === 'notgoogle.com')?.browsers).not.toContain('Google Chrome');
     expect(list.find((d) => d.domain === 'tracker.example')?.browsers).toContain('Microsoft Edge');
     expect(existsSync(path.join(sandbox.chromeData(), 'Network/Cookies'))).toBe(true);
@@ -203,7 +190,6 @@ test.describe('settings', () => {
     await app.getByTestId('tab-settings').click();
     await expect(app.getByTestId('theme-dark')).toHaveAttribute('aria-checked', 'true');
 
-    // even with the browser-side copy gone, the server-side setting wins
     await app.evaluate(() => window.localStorage.clear());
     await app.reload();
     await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -224,7 +210,6 @@ test.describe('settings', () => {
     const scratch = path.join(sandbox.home, 'scratch');
     await app.getByTestId('tab-settings').click();
 
-    // a protected folder is refused with a readable error
     await app.getByTestId('include-path').fill('~/Documents');
     await app.getByTestId('include-add').click();
     await expect(app.getByTestId('error-banner')).toContainText('protected');
@@ -234,7 +219,6 @@ test.describe('settings', () => {
     await app.getByTestId('include-add').click();
     await expect(app.getByTestId('include-list')).toContainText('*.tmp');
     await callApi(server, 'settings.set', { selectedRules: ['custom.include'] });
-    // fixture files for the custom folder
     mkdirSync(path.join(scratch, 'sub'), { recursive: true });
     writeFileSync(path.join(scratch, 'a.tmp'), 'x'.repeat(2000));
     writeFileSync(path.join(scratch, 'sub', 'b.tmp'), 'x'.repeat(1000));

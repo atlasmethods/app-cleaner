@@ -1,18 +1,16 @@
+// Run progress component.
 import type { ProgressEvent } from '../api/types';
 import { Card } from './Card';
 import { ProgressBar } from './ProgressBar';
 
 interface Props {
-  /** What is running, e.g. "Analyzing". */
   label: string;
   progress: ProgressEvent | null;
   onCancel: () => void;
   testId: string;
-  /** Extra line under the bar (for example a warning about cancelling). */
   note?: string;
 }
 
-/** Progress bar + status line + Cancel button for one long-running call. */
 export function RunProgress({ label, progress, onCancel, testId, note }: Props) {
   return (
     <Card testId={testId}>

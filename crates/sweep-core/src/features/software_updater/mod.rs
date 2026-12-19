@@ -1,14 +1,4 @@
-//! Software updater: detect outdated applications and update them through the platform's
-//! package manager.
-//!
-//! Methods:
-//! - `software_updater.list { refresh? }`: available updates from every package manager found
-//!   (`apt`, `dnf`, `pacman`, `flatpak`, `snap`, `winget`, `brew`, `softwareupdate`).
-//!   `refresh` first updates the package index (`apt-get update`, `dnf makecache`, `brew update`).
-//! - `software_updater.update { ids }`, `software_updater.update_all`: run the updates. The ids
-//!   are matched against a fresh server-side listing, so a client can only update packages that
-//!   really have an update available; ignored ids are skipped by `update_all`.
-//! - `software_updater.set_ignored { id, ignored }`: persisted in settings (`ignoredUpdates`).
+// Software updater: detect outdated applications and update them through the platform's package manager.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,7 +19,6 @@ mod tests;
 
 use parse::{Item, USource};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &[
     "software_updater.list",
     "software_updater.update",
@@ -85,16 +74,12 @@ struct IgnoreParams {
     ignored: bool,
 }
 
-// ---------------------------------------------------------------- collection
-
 fn has(ctx: &Ctx, p: &str) -> bool {
     ctx.runner.which(p).is_some()
 }
 
-/// Outcome of asking one package manager.
 struct Probe {
     items: Vec<Item>,
-    /// Set when the tool ran but failed.
     error: Option<String>,
 }
 
@@ -120,8 +105,6 @@ fn err_probe(what: &str, e: ApiError) -> Probe {
     }
 }
 
-/// `apt-get update`, `dnf makecache`, `brew update`. Cancelling the authorization dialog
-/// aborts the listing; other failures leave the (possibly stale) index in place.
 fn refresh_indexes(ctx: &Ctx, job: &Job) -> Result<()> {
     job.progress(ProgressEvent::new("refresh").message("Refreshing package lists".to_string()));
     let cancelled = |e: ApiError| -> Result<()> {
@@ -168,7 +151,6 @@ fn probe_apt(ctx: &Ctx) -> Probe {
 }
 
 fn probe_dnf(ctx: &Ctx) -> Probe {
-    // Exit status 100 = updates are available; 0 = none; anything else is an error.
     match ctx.runner.run("dnf", &["check-update"]) {
         Ok(o) if o.status == 0 || o.status == 100 => {
             let mut items = if o.status == 100 {
@@ -201,8 +183,6 @@ fn probe_dnf(ctx: &Ctx) -> Probe {
 }
 
 fn probe_pacman(ctx: &Ctx) -> Probe {
-    // `checkupdates` (pacman-contrib) works on a private copy of the sync db and exits 2 when
-    // there is nothing to do; `pacman -Qu` exits 1 in that case.
     if has(ctx, "checkupdates") {
         match ctx.runner.run("checkupdates", &[]) {
             Ok(o) if o.status == 0 || o.status == 2 => ok_probe(parse::parse_pacman(&o.stdout)),
@@ -282,8 +262,6 @@ fn probe_snap(ctx: &Ctx) -> Probe {
 
 fn probe_winget(ctx: &Ctx) -> Probe {
     match ctx.runner.run("winget", &["upgrade", "--include-unknown"]) {
-        // winget exits non-zero (0x8A150014 "no applicable upgrade") when nothing is available;
-        // the table parser simply finds no rows in that case.
         Ok(o) => {
             let items = parse::parse_winget(&o.stdout);
             if items.is_empty()
@@ -291,7 +269,6 @@ fn probe_winget(ctx: &Ctx) -> Probe {
                 && !o.stdout.trim().is_empty()
                 && o.stderr.trim().is_empty()
             {
-                // Informational output ("No installed package found matching input criteria.").
                 return ok_probe(items);
             }
             if items.is_empty() && !o.success() && !o.stderr.trim().is_empty() {
@@ -319,7 +296,6 @@ fn probe_brew(ctx: &Ctx) -> Probe {
 
 fn probe_macos(ctx: &Ctx) -> Probe {
     match ctx.runner.run("softwareupdate", &["-l"]) {
-        // The tool writes its report to stderr on recent macOS versions.
         Ok(o) if o.success() => {
             let text = format!("{}\n{}", o.stdout, o.stderr);
             ok_probe(parse::macos_items(&parse::parse_softwareupdate(&text)))
@@ -329,7 +305,6 @@ fn probe_macos(ctx: &Ctx) -> Probe {
     }
 }
 
-/// All available updates. Fails only when nothing could be queried at all.
 pub fn collect(ctx: &Ctx, job: &Job, refresh: bool) -> Result<Vec<Item>> {
     if refresh {
         refresh_indexes(ctx, job)?;
@@ -434,9 +409,6 @@ fn list_handler(ctx: &Ctx, params: Value, job: &Job) -> Result<Value> {
     Ok(serde_json::to_value(to_entries(items, &ignored_set(ctx)))?)
 }
 
-// ---------------------------------------------------------------- updating
-
-/// One package-manager invocation covering one or more items.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
     pub source: USource,
@@ -444,7 +416,6 @@ pub struct Step {
     pub program: &'static str,
     pub args: Vec<String>,
     pub elevated: bool,
-    /// Human label for progress and messages.
     pub label: String,
 }
 
@@ -452,8 +423,6 @@ fn label_ok(l: &str) -> bool {
     !l.is_empty() && l.len() <= 200 && !l.starts_with('-') && !l.chars().any(char::is_control)
 }
 
-/// Group `items` into the commands that update them. Items with unusable ids are returned
-/// separately with the reason.
 pub fn plan(
     items: &[Item],
     available: &[Item],
@@ -531,7 +500,6 @@ pub fn plan(
                 "flatpak update",
             ),
             USource::Pacman => {
-                // Arch does not support partial upgrades: a full `-Syu`, minus ignored packages.
                 if !pacman_done {
                     pacman_done = true;
                     let skip: Vec<String> = available
@@ -638,7 +606,6 @@ fn run_step(ctx: &Ctx, s: &Step) -> Result<CmdOutput> {
     }
 }
 
-/// Run the updates for `items` (already verified against the current listing).
 pub fn run_updates(
     ctx: &Ctx,
     job: &Job,
@@ -734,7 +701,6 @@ pub fn run_updates(
                 (false, None, e.message.clone())
             }
         };
-        // Pacman's full upgrade reports on every pending pacman item, not just the selected ones.
         let keys: Vec<String> = if s.source == USource::Pacman {
             available
                 .iter()

@@ -1,11 +1,4 @@
-//! Real-system tests against dpkg / apt. They install a tiny dummy package, so they are
-//! `#[ignore]`d by default and only run explicitly, as root, on a Debian-family system:
-//!
-//! ```text
-//! cargo test -p sweep-core -- --ignored real_
-//! ```
-//!
-//! (`scripts/check.sh` does this when it runs as root with dpkg present.)
+// Real-system tests against dpkg / apt.
 
 #![cfg(target_os = "linux")]
 
@@ -28,11 +21,9 @@ fn have(program: &str) -> bool {
 }
 
 fn is_root() -> bool {
-    // SAFETY: geteuid has no preconditions.
     unsafe { libc::geteuid() == 0 }
 }
 
-/// The real machine, but ClearSweep's own data (settings) goes to a throwaway directory.
 fn real_ctx(data: &Path) -> Ctx {
     let mut env = Env::detect();
     env.data_dir = data.to_path_buf();
@@ -51,7 +42,6 @@ fn installed(pkg: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Removes the dummy package even when an assertion fails.
 struct Cleanup;
 impl Drop for Cleanup {
     fn drop(&mut self) {
@@ -144,12 +134,10 @@ fn real_uninstall_list_and_run_with_dpkg() {
         "install date from dpkg info: {entry}"
     );
 
-    // Essential packages are refused without force (nothing is executed).
     let e = call(&c, "uninstall.run", json!({"id": "dpkg:dpkg"})).unwrap_err();
     assert_eq!(e.code, sweep_core::ErrorCode::PermissionDenied, "{e:?}");
     assert!(installed("dpkg"));
 
-    // Unknown ids never reach apt-get.
     let e = call(
         &c,
         "uninstall.run",

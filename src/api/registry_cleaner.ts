@@ -1,4 +1,4 @@
-/** Mirrors `sweep_core::features::registry_cleaner` (serde camelCase). */
+// Mirrors `sweep_core::features::registry_cleaner` (serde camelCase).
 export const REGISTRY_CLEANER_METHODS = [
   'registry_cleaner.categories',
   'registry_cleaner.scan',
@@ -18,13 +18,11 @@ export interface CategoryInfo {
   label: string;
   description: string;
   severity: Severity;
-  /** Pre-ticked in the UI. */
   defaultSelected: boolean;
 }
 
 export interface CategoriesResult {
   platform: Platform;
-  /** "Registry" on Windows, "Config Issues" elsewhere. */
   title: string;
   categories: CategoryInfo[];
 }
@@ -33,12 +31,10 @@ export interface Issue {
   id: string;
   category: string;
   description: string;
-  /** Registry key path or file path. */
   location: string;
   value?: string;
   data?: string;
   severity: Severity;
-  /** Fixing needs administrator rights. */
   needsAdmin: boolean;
 }
 

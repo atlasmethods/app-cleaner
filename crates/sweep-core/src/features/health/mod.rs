@@ -1,28 +1,4 @@
-//! Health Check: one-click overview of junk, privacy, speed and security issues, and a fix
-//! for exactly what the user reviewed.
-//!
-//! Methods:
-//! - `health.analyze`: cancellable; progress per category. Returns
-//!   `{ score, scannedAt, categories: [{ id, title, status, summary, findings, fixable, metrics }] }`
-//!   for the four categories `privacy`, `space`, `speed` and `security`. Each is computed on
-//!   its own: a category that fails is `unavailable` (the reason is its `summary`) and the
-//!   rest are still reported. The result is also stored as the last result.
-//! - `health.last`: the stored last result, or `null` when there is none.
-//! - `health.fix { privacy?, space?, startupIds?, sleepAppIds?, updateIds?, closeApps? }`:
-//!   does ONLY what is listed, part by part (cancellable between parts), and returns the
-//!   per-part results plus a fresh analysis. `closeApps` (`skip` by default) follows the
-//!   cleaner's semantics: a running browser is left alone and reported in `blockedApps`.
-//!
-//! What each part means:
-//! - `privacy`: the cleaner over the enabled browser cookie / history / download rules
-//!   (the cookie keep list is honoured);
-//! - `space`: the cleaner over the other enabled rules (the Clean tab's selection);
-//! - `startupIds`: `startup` switch-off; every id is looked up again and refused unless it is
-//!   a user-level, non-critical autostart item;
-//! - `sleepAppIds`: optimizer sleep, for background apps only;
-//! - `updateIds`: software updater, for ids that really have an update and are not ignored.
-//!
-//! The score formula is documented in [`score`].
+// Health Check: one-click overview of junk, privacy, speed and security issues, and a fix for exactly what the user reviewed.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -45,7 +21,6 @@ mod tests;
 pub use fix::FixRequest;
 pub use model::{FixReport, HealthReport};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &["health.analyze", "health.last", "health.fix"];
 
 pub fn register(r: &mut Registry) {
@@ -54,10 +29,8 @@ pub fn register(r: &mut Registry) {
     r.add("health.fix", fix_handler);
 }
 
-/// Scan, store the result as the last one, and return it.
 pub fn run_analyze(ctx: &Ctx, job: &Job) -> Result<HealthReport> {
     let report = analyze::analyze(ctx, job)?;
-    // Failing to remember the result must not fail the scan.
     let _ = store::save(ctx, &report);
     Ok(report)
 }

@@ -1,3 +1,4 @@
+// System restore page.
 import { ExternalLink, History, PlusCircle, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ListPointsResult, OpResult, RestorePoint } from '../api/restore';

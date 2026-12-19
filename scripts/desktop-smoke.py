@@ -83,7 +83,6 @@ def wait_for(sid, js, timeout=20, step=0.25):
     return last
 
 
-# --------------------------------------------------------------- sandbox machine
 tmp = tempfile.mkdtemp(prefix="clearsweep-test-smoke-")
 dirs = {
     "HOME": os.path.join(tmp, "home"),
@@ -101,7 +100,7 @@ if FIXTURE_BIN and os.path.exists(FIXTURE_BIN):
     print("fixture:", "built" if r.returncode == 0 else "FAILED " + r.stderr[:200])
 else:
     print("fixture: skipped (no clearsweep test binary given); the machine is empty")
-env = dict(os.environ, **dirs, CLEARSWEEP_FAKE_PROCESSES="", CLEARSWEEP_TEST_IGNORE_CTIME="1", TAURI_WEBVIEW_AUTOMATION="true")  # wry: allow WebKit automation
+env = dict(os.environ, **dirs, CLEARSWEEP_FAKE_PROCESSES="", CLEARSWEEP_TEST_IGNORE_CTIME="1", TAURI_WEBVIEW_AUTOMATION="true")
 os.environ.update(env)
 
 driver = subprocess.Popen(["WebKitWebDriver", "--port=4444"])
@@ -112,7 +111,7 @@ try:
     time.sleep(3)
     try:
         req("POST", f"/session/{sid}/window/rect", {"width": 380, "height": 640})
-    except Exception as e:  # some drivers refuse to resize; the window starts at 380x640 anyway
+    except Exception as e:
         print("could not resize the window:", e)
     time.sleep(1)
     size = script(sid, "return [window.innerWidth, window.innerHeight]")
@@ -120,11 +119,10 @@ try:
     check("running inside Tauri", bool(script(sid, "return '__TAURI_INTERNALS__' in window")))
     check("window is phone sized (compact layout)", size[0] <= 420 and bool(script(sid, "return !!document.querySelector('[data-testid=tabbar]')")), size)
 
-    # ---- 1. every tab and every tool
     for h, root in HASHES:
         script(sid, f"location.hash = '{h}'")
         found = wait_for(sid, f"return !!document.querySelector('[data-testid=\"{root}\"]')", timeout=20)
-        time.sleep(0.8)  # let the first API call of the page settle
+        time.sleep(0.8)
         banner = script(sid, "var b = document.querySelector('[data-testid=error-banner]'); return b ? b.innerText : null")
         no_hscroll = script(sid, "return document.documentElement.scrollWidth <= window.innerWidth")
         check(f"{h} renders {root}", bool(found))
@@ -139,7 +137,6 @@ try:
     st = script(sid, "return document.body.innerText").lower()
     check("settings page shows Smart Cleaning and Close to tray", "smart cleaning" in st and "close to tray" in st)
 
-    # ---- 2. a real action over IPC with progress
     ipc = """
       var done = arguments[arguments.length - 1];
       var method = arguments[0], params = arguments[1], callId = arguments[2], cancelAfter = arguments[3];
@@ -162,7 +159,6 @@ try:
         has_junk = FIXTURE_BIN is None or r["value"]["totalBytes"] > 0
         check("the report found the fixture's junk", has_junk, r["value"].get("totalBytes"))
 
-    # the Clean page drives the same path from the UI
     script(sid, "location.hash='#/clean'")
     wait_for(sid, "return !!document.querySelector('[data-testid=btn-analyze]') && !document.querySelector('[data-testid=btn-analyze]').disabled")
     script(sid, """
@@ -178,7 +174,6 @@ try:
     check("Analyze on the Clean page shows its progress and then the results", bool(seen) and (bool(ok) or FIXTURE_BIN is None), seen[:3])
     check("Analyze on the Clean page raised no error banner", script(sid, "return !document.querySelector('[data-testid=error-banner]')"))
 
-    # ---- 3. cancel over IPC
     r = script_async(sid, ipc, ["api.sleep", {"ms": 20000}, "smoke-sleep", 400])
     code = (r.get("error") or {}).get("code") if isinstance(r.get("error"), dict) else r.get("error")
     check("api_cancel stops a running call", (not r["ok"]) and code == "Cancelled" and r["ms"] < 10000, r)
@@ -191,14 +186,12 @@ finally:
     except subprocess.TimeoutExpired:
         driver.kill()
 
-# ---- 4. the desktop executable doubles as the headless CLI (OS schedulers and autostart launch it)
 cli_env = dict(os.environ, **dirs, CLEARSWEEP_FAKE_PROCESSES="", CLEARSWEEP_TEST_IGNORE_CTIME="1")
 r = subprocess.run([BIN, "call", "sysinfo.get"], env=cli_env, capture_output=True, text=True, timeout=60)
 check("headless `call` works without a window", r.returncode == 0 and '"cores"' in r.stdout, r.stderr)
 r = subprocess.run([BIN, "agent", "--once"], env=cli_env, capture_output=True, text=True, timeout=120)
 check("headless `agent --once` works", r.returncode == 0, r.stderr)
 
-# --hidden: starts, stays up (tray or not), exits on SIGTERM.
 p = subprocess.Popen([BIN, "--hidden"], env=cli_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 time.sleep(5)
 hidden_ok = p.poll() is None
@@ -211,8 +204,7 @@ except subprocess.TimeoutExpired:
 check("--hidden stays up", hidden_ok, err.decode(errors="replace")[:300])
 check("--hidden does not panic", "panicked" not in err.decode(errors="replace"))
 
-# ---- 5. no display / no WebView: browser-mode fallback
-fb_env = dict(cli_env, BROWSER="true")  # never open a real browser here
+fb_env = dict(cli_env, BROWSER="true")
 for k in ("DISPLAY", "WAYLAND_DISPLAY"):
     fb_env.pop(k, None)
 p = subprocess.Popen([BIN], env=fb_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

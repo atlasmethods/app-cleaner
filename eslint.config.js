@@ -1,3 +1,4 @@
+// ESLint configuration.
 import js from '@eslint/js';
 import globals from 'globals';
 import reactHooks from 'eslint-plugin-react-hooks';
@@ -18,7 +19,6 @@ export default tseslint.config(
     },
   },
   {
-    // React rules apply to the app only (Playwright fixtures also have a `use` callback).
     files: ['src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks, 'react-refresh': reactRefresh },
     rules: {
@@ -27,7 +27,6 @@ export default tseslint.config(
     },
   },
   {
-    // Playwright fixtures destructure `{}` for "no dependencies".
     files: ['tests/e2e/**/*.ts', 'scripts/**/*.ts'],
     rules: { 'no-empty-pattern': 'off' },
   },

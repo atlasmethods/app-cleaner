@@ -1,3 +1,4 @@
+// Tests for theme.ts.
 import { afterEach, describe, expect, it } from 'vitest';
 import { applyTheme, isTheme } from './theme';
 

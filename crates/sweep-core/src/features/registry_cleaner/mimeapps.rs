@@ -1,8 +1,5 @@
-//! `mimeapps.list`: parse the associations and remove single desktop ids, leaving every other
-//! byte of the file (comments, ordering, line endings, spacing) untouched.
+// `mimeapps.list`: parse the associations and remove single desktop ids, leaving every other byte of the file (comments, ordering, line endings
 
-/// Sections whose entries name applications the user relies on. `[Removed Associations]` only
-/// blacklists, so a missing application there is harmless and is left alone.
 pub const SCANNED_SECTIONS: [&str; 2] = ["Default Applications", "Added Associations"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -17,7 +14,6 @@ fn section_of(trimmed: &str) -> Option<&str> {
         .then(|| &trimmed[1..trimmed.len() - 1])
 }
 
-/// Every `mime=a.desktop;b.desktop;` line in the scanned sections.
 pub fn associations(content: &str) -> Vec<Assoc> {
     let mut out = Vec::new();
     let mut section = String::new();
@@ -48,8 +44,6 @@ pub fn associations(content: &str) -> Vec<Assoc> {
     out
 }
 
-/// Remove the `(section, mime, desktop id)` triples from `content`. A line whose list becomes
-/// empty is dropped entirely. Returns the new content and how many ids were removed.
 pub fn remove_ids(content: &str, removals: &[(String, String, String)]) -> (String, usize) {
     let mut out = String::with_capacity(content.len());
     let mut section = String::new();
@@ -91,9 +85,8 @@ pub fn remove_ids(content: &str, removals: &[(String, String, String)]) -> (Stri
                 }
                 removed += dropped;
                 if kept.iter().all(|p| p.trim().is_empty()) {
-                    continue; // nothing left: drop the line
+                    continue;
                 }
-                // keep the spacing after `=` even when the first id was the one removed
                 let lead = &v[..v.len() - v.trim_start().len()];
                 out.push_str(k);
                 out.push('=');

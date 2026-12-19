@@ -1,18 +1,4 @@
-//! Whole-drive wiping.
-//!
-//! This is the most dangerous operation in the app, so every refusal happens BEFORE the
-//! device is opened, and the checks are layered:
-//!
-//! 1. `confirm` must equal the device path exactly (the user typed it);
-//! 2. the device must be a whole physical disk that ClearSweep itself enumerated;
-//! 3. it must not be the system drive (any partition mounted at `/`, `/boot`, `/usr`, ...);
-//! 4. no partition may be mounted, used as swap, or held by LVM / dm-crypt / md;
-//! 5. the process must be elevated;
-//! 6. on Linux the device is opened with `O_EXCL`, which makes the kernel refuse a device
-//!    that is in use even if the checks above missed something.
-//!
-//! Linux writes the pattern schedule itself. macOS delegates to `diskutil secureErase`
-//! (and refuses the boot disk). Windows is not supported yet.
+// Whole-drive wiping.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Seek, SeekFrom, Write};
@@ -31,7 +17,6 @@ use super::devices::{self, BlockDevice, Usage};
 
 const CHUNK: usize = 4 << 20;
 
-/// Something we can write a whole drive through (a block device, or a regular file in tests).
 pub trait DeviceIo: Write + Seek {
     fn sync(&mut self) -> io::Result<()>;
 }
@@ -42,18 +27,14 @@ impl DeviceIo for File {
     }
 }
 
-/// A whole disk together with what is using it.
 #[derive(Debug, Clone)]
 pub struct DeviceState {
     pub device: BlockDevice,
     pub usage: Usage,
     pub is_system: bool,
-    /// False when the list of mounted filesystems could not be read: nothing can be
-    /// ruled out, so the drive is not wiped.
     pub mounts_known: bool,
 }
 
-/// The parts of a wipe that touch the real machine; tests substitute their own.
 pub trait DriveBackend: Send + Sync {
     fn devices(&self, ctx: &Ctx) -> Vec<DeviceState>;
     fn is_elevated(&self) -> bool;
@@ -62,7 +43,6 @@ pub trait DriveBackend: Send + Sync {
 
 pub struct RealBackend;
 
-/// Logical mount points that belong to the operating system on Linux.
 const LINUX_SYSTEM_MOUNTS: &[&str] = &["/", "/boot", "/boot/efi", "/usr", "/var", "/etc", "/opt"];
 
 pub fn linux_system_mount(mount: &str) -> bool {
@@ -101,7 +81,6 @@ impl DriveBackend for RealBackend {
         use std::os::unix::fs::OpenOptionsExt;
         let f = OpenOptions::new()
             .write(true)
-            // O_EXCL on a block device: fail with EBUSY if it, or a partition, is in use.
             .custom_flags(libc::O_EXCL)
             .open(device)?;
         Ok(Box::new(f))
@@ -130,7 +109,6 @@ fn refuse(msg: impl Into<String>) -> ApiError {
     ApiError::permission_denied(msg)
 }
 
-/// `wiper.wipe_drive` with an injectable backend.
 pub fn wipe_drive(
     ctx: &Ctx,
     params: Value,
@@ -243,7 +221,6 @@ fn busy_code() -> Option<i32> {
     }
 }
 
-/// Write every pass over the whole device, syncing after each. Returns the device size.
 pub fn overwrite_device(dev: &mut dyn DeviceIo, passes: u32, job: &Job) -> Result<u64> {
     let size = dev.seek(SeekFrom::End(0))?;
     if size == 0 {
@@ -279,16 +256,12 @@ pub fn overwrite_device(dev: &mut dyn DeviceIo, passes: u32, job: &Job) -> Resul
     Ok(size)
 }
 
-// ---------------------------------------------------------------- macOS
-
-/// `disk12s3` / `disk12` -> `disk12`.
 pub fn disk_base(s: &str) -> Option<String> {
     let rest = s.trim().trim_start_matches("/dev/").strip_prefix("disk")?;
     let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
     (!digits.is_empty()).then(|| format!("disk{digits}"))
 }
 
-/// Disks that make up the boot volume, from the text of `diskutil info /`.
 pub fn boot_disks(info: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in info.lines() {
@@ -318,7 +291,6 @@ fn info_flag(info: &str, label: &str) -> Option<bool> {
 }
 
 fn secure_erase_level(passes: u32) -> &'static str {
-    // diskutil: 0 zero-fill, 1 random, 2 US DoD 7-pass, 3 Gutmann 35-pass, 4 US DoD 3-pass.
     match passes {
         3 => "4",
         7 => "2",
@@ -341,7 +313,6 @@ fn wipe_drive_macos(
             "give the whole disk (/dev/diskN), not a partition",
         ));
     }
-    // Fail closed: if the boot disk cannot be determined, nothing is erased.
     let boot = ctx
         .runner
         .run("diskutil", &["info", "/"])
@@ -378,7 +349,6 @@ fn wipe_drive_macos(
     }
     job.check_cancelled()?;
     let start = Instant::now();
-    // A normal (not forced) unmount: fails if something still uses a volume.
     let un = ctx.runner.run("diskutil", &["unmountDisk", &p.device])?;
     if !un.success() {
         return Err(refuse(format!(

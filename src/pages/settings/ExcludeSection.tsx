@@ -1,3 +1,4 @@
+// Exclude section of the Settings page.
 import { useState } from 'react';
 import { ShieldPlus, X } from 'lucide-react';
 import { Card } from '../../components/Card';

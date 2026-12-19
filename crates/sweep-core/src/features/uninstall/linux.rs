@@ -1,6 +1,4 @@
-//! Installed-application discovery for Linux package managers (and Homebrew / AppImages,
-//! which the macOS collector shares). Everything here parses tool output, so it is
-//! unit-tested on any host.
+// Installed-application discovery for Linux package managers (and Homebrew / AppImages, which the macOS collector shares).
 
 use std::collections::HashSet;
 use std::fs;
@@ -10,16 +8,11 @@ use crate::ctx::Ctx;
 use crate::features::uninstall::model::{Action, Found, Source};
 use crate::pkgutil::{date_from_unix, parse_human_size, strip_email, valid_pkg_name};
 
-/// The exact `dpkg-query` invocation (dpkg expands the `\t` / `\n` escapes itself).
 pub const DPKG_FORMAT: &str = "-f=${Package}\\t${Version}\\t${Installed-Size}\\t${Maintainer}\\t${Priority}\\t${Essential}\\t${db:Status-Status}\\n";
 pub const RPM_FORMAT: &str =
     "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{SIZE}\\t%{VENDOR}\\t%{INSTALLTIME}\\n";
 pub const FLATPAK_COLUMNS: &str = "--columns=application,name,version,size,origin";
 
-// ---------------------------------------------------------------- dpkg
-
-/// `dpkg-query -W -f=...` output. Only fully `installed` packages; `Essential: yes` or
-/// `Priority: required` marks a system package.
 pub fn parse_dpkg(out: &str, ctx: &Ctx) -> Vec<Found> {
     let mut seen = HashSet::new();
     let mut v = Vec::new();
@@ -48,7 +41,6 @@ pub fn parse_dpkg(out: &str, ctx: &Ctx) -> Vec<Found> {
     v
 }
 
-/// dpkg records no install time; the mtime of the package's file list is when it was unpacked.
 fn dpkg_install_date(ctx: &Ctx, name: &str) -> Option<String> {
     let dir = ctx.env.sys_path("/var/lib/dpkg/info");
     for cand in [format!("{name}.list"), format!("{name}:amd64.list")] {
@@ -64,8 +56,6 @@ fn dpkg_install_date(ctx: &Ctx, name: &str) -> Option<String> {
     }
     None
 }
-
-// ---------------------------------------------------------------- rpm
 
 const RPM_CRITICAL: &[&str] = &[
     "glibc",
@@ -120,7 +110,6 @@ fn rpm_is_critical(name: &str) -> bool {
         || name == "linux-firmware"
 }
 
-/// `rpm -qa --queryformat %{NAME}\t%{VERSION}-%{RELEASE}\t%{SIZE}\t%{VENDOR}\t%{INSTALLTIME}\n`.
 pub fn parse_rpm(out: &str) -> Vec<Found> {
     let mut seen = HashSet::new();
     let mut v = Vec::new();
@@ -130,7 +119,6 @@ pub fn parse_rpm(out: &str) -> Vec<Found> {
             continue;
         }
         let name = f[0].trim();
-        // gpg-pubkey entries are imported keys, not software.
         if name == "gpg-pubkey" || !valid_pkg_name(name) || !seen.insert(name.to_string()) {
             continue;
         }
@@ -157,8 +145,6 @@ pub fn parse_rpm(out: &str) -> Vec<Found> {
     }
     v
 }
-
-// ---------------------------------------------------------------- pacman
 
 const PACMAN_CRITICAL: &[&str] = &[
     "base",
@@ -195,7 +181,6 @@ const PACMAN_CRITICAL: &[&str] = &[
     "ncurses",
 ];
 
-/// `pacman -Qi` (C locale): blocks of `Key : Value` separated by blank lines.
 pub fn parse_pacman(out: &str) -> Vec<Found> {
     let mut v = Vec::new();
     let mut seen = HashSet::new();
@@ -207,7 +192,6 @@ pub fn parse_pacman(out: &str) -> Vec<Found> {
         let mut date = None;
         let mut groups = String::new();
         for line in block.lines() {
-            // Continuation lines start with whitespace; keys are padded before the colon.
             if line.starts_with(char::is_whitespace) {
                 continue;
             }
@@ -251,13 +235,11 @@ pub fn parse_pacman(out: &str) -> Vec<Found> {
     v
 }
 
-/// `Mon 01 Jan 2024 10:00:00 AM UTC` -> `2024-01-01`.
 fn parse_pacman_date(s: &str) -> Option<String> {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
     let t: Vec<&str> = s.split_whitespace().collect();
-    // [weekday, day, month, year, ...]
     if t.len() < 4 {
         return None;
     }
@@ -269,16 +251,12 @@ fn parse_pacman_date(s: &str) -> Option<String> {
         .then(|| format!("{year:04}-{month:02}-{day:02}"))
 }
 
-// ---------------------------------------------------------------- flatpak
-
-/// `flatpak list --app --columns=application,name,version,size,origin` (tab separated).
 pub fn parse_flatpak(out: &str) -> Vec<Found> {
     let mut seen = HashSet::new();
     let mut v = Vec::new();
     for line in out.lines() {
         let f: Vec<&str> = line.split('\t').collect();
         let id = f[0].trim();
-        // Skips a header row ("Application ID") and anything that is not an app id.
         if !id.contains('.') || !valid_pkg_name(id) || !seen.insert(id.to_string()) {
             continue;
         }
@@ -301,11 +279,8 @@ pub fn parse_flatpak(out: &str) -> Vec<Found> {
     v
 }
 
-// ---------------------------------------------------------------- snap
-
 const SNAP_BASES: &[&str] = &["snapd", "core", "bare"];
 
-/// `snap list`: `Name Version Rev Tracking Publisher Notes`.
 pub fn parse_snap(out: &str) -> Vec<Found> {
     let mut v = Vec::new();
     let mut seen = HashSet::new();
@@ -315,10 +290,9 @@ pub fn parse_snap(out: &str) -> Vec<Found> {
             continue;
         }
         if i == 0 && t[0].eq_ignore_ascii_case("name") {
-            continue; // header (any other locale's header is caught by the check below)
+            continue;
         }
         let name = t[0];
-        // Column 3 is the numeric revision (or `x1` for local snaps); a header row has none.
         let rev_ok = t[2]
             .trim_start_matches('x')
             .chars()
@@ -346,9 +320,6 @@ pub fn parse_snap(out: &str) -> Vec<Found> {
     v
 }
 
-// ---------------------------------------------------------------- AppImage
-
-/// Split `Foo-Bar-1.2.3-x86_64` into (`Foo Bar`, `1.2.3`).
 pub fn split_appimage_name(stem: &str) -> (String, String) {
     let mut s = stem.to_string();
     for arch in [
@@ -380,7 +351,6 @@ pub fn split_appimage_name(stem: &str) -> (String, String) {
     }
 }
 
-/// `*.AppImage` files in `~/Applications` and `~/.local/bin`.
 pub fn scan_appimages(ctx: &Ctx) -> Vec<Found> {
     let mut v = Vec::new();
     for dir in [
@@ -395,7 +365,6 @@ pub fn scan_appimages(ctx: &Ctx) -> Vec<Found> {
             if !fname.to_lowercase().ends_with(".appimage") {
                 continue;
             }
-            // Symlinks are skipped: removing one would not remove the application.
             let Ok(meta) = fs::symlink_metadata(e.path()) else {
                 continue;
             };
@@ -429,21 +398,16 @@ pub fn scan_appimages(ctx: &Ctx) -> Vec<Found> {
     v
 }
 
-/// The package (`Path`) of an AppImage id.
 pub fn appimage_path_of(id: &str) -> Option<&Path> {
     id.strip_prefix("appimage:").map(Path::new)
 }
 
-// ---------------------------------------------------------------- Homebrew
-
-/// `brew list --versions` / `brew list --cask --versions`: `name v1 [v2 ...]`.
 pub fn parse_brew(out: &str, cask: bool) -> Vec<Found> {
     let mut v = Vec::new();
     let mut seen = HashSet::new();
     for line in out.lines() {
         let mut t = line.split_whitespace();
         let Some(name) = t.next() else { continue };
-        // Multiple installed versions: the last one is the newest.
         let version = t.last().unwrap_or("").to_string();
         if !valid_pkg_name(name) || !seen.insert(name.to_string()) {
             continue;
@@ -475,7 +439,6 @@ mod tests {
         (d, c)
     }
 
-    /// Captured from `dpkg-query -W -f=...` on Ubuntu 24.04 (trimmed).
     const DPKG: &str = "\
 adduser\t3.137ubuntu1\t608\tUbuntu Core Developers <ubuntu-core-dev@lists.ubuntu.com>\timportant\t\tinstalled
 apt\t2.7.14build2\t4084\tUbuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>\trequired\t\tinstalled
@@ -514,12 +477,10 @@ nomaint\t0.1\t12\t\toptional\t\tinstalled
         assert_eq!(ff.size_bytes, Some(257984 * 1024));
         assert!(!ff.is_system && ff.uninstallable && !ff.can_repair && !ff.can_modify);
         assert_eq!(v[4].action, Action::Dpkg("firefox".into()));
-        // required priority and Essential: yes are system; important is not
         assert!(!v[0].entry.is_system);
         assert!(v[1].entry.is_system);
         assert!(v[2].entry.is_system);
         assert!(v[3].entry.is_system);
-        // missing size / maintainer
         assert_eq!(v[6].entry.size_bytes, None);
         assert_eq!(v[7].entry.publisher, "");
     }
@@ -530,9 +491,7 @@ nomaint\t0.1\t12\t\toptional\t\tinstalled
         assert!(parse_dpkg("", &c).is_empty());
         assert!(parse_dpkg("\n\n", &c).is_empty());
         assert!(parse_dpkg("garbage without tabs", &c).is_empty());
-        // option-like names never become actionable
         assert!(parse_dpkg("-y\t1\t1\tm\toptional\t\tinstalled\n", &c).is_empty());
-        // duplicate names (multi-arch) collapse
         let two =
             "libc6\t2.39\t1\tm\trequired\t\tinstalled\nlibc6\t2.39\t1\tm\trequired\t\tinstalled\n";
         assert_eq!(parse_dpkg(two, &c).len(), 1);
@@ -551,7 +510,6 @@ nomaint\t0.1\t12\t\toptional\t\tinstalled
         assert_eq!(none.entry.install_date, None);
     }
 
-    /// `rpm -qa --queryformat ...` on Fedora 40.
     const RPM: &str = "\
 glibc\t2.39-17.fc40\t6740594\tFedora Project\t1714000000
 firefox\t126.0-1.fc40\t265091321\tFedora Project\t1716000000
@@ -579,7 +537,6 @@ bad line
         assert!(parse_rpm("").is_empty());
     }
 
-    /// `env LC_ALL=C pacman -Qi` on Arch (two packages, trimmed).
     const PACMAN: &str = "\
 Name            : firefox
 Version         : 126.0-1
@@ -632,7 +589,6 @@ Install Reason  : Explicitly installed
         assert!(parse_pacman("\n\n\n").is_empty());
     }
 
-    /// `flatpak list --app --columns=application,name,version,size,origin` (piped).
     const FLATPAK: &str = "\
 org.mozilla.firefox\tFirefox\t126.0\t278.5\u{a0}MB\tflathub
 org.gimp.GIMP\tGIMP\t2.10.36\t1.2\u{a0}GB\tflathub
@@ -656,7 +612,6 @@ com.example.NoVersion\tNo Version\t\t12.0\u{a0}kB\tfedora
         assert!(parse_flatpak("no apps\n").is_empty());
     }
 
-    /// `snap list` on Ubuntu 24.04.
     const SNAP: &str = "\
 Name                       Version           Rev    Tracking         Publisher      Notes
 bare                       1.0               5      latest/stable    canonical**    base
@@ -689,7 +644,6 @@ mything                    1.0               x1     -                -          
         assert_eq!(v[5].entry.publisher, "");
         assert!(parse_snap("").is_empty());
         assert!(parse_snap("Name Version Rev Tracking Publisher Notes\n").is_empty());
-        // "No snaps are installed yet." style messages
         assert!(
             parse_snap("No snaps are installed yet. Try 'snap install hello-world'.\n").is_empty()
         );

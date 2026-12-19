@@ -1,3 +1,4 @@
+// Tests for DuplicateFinderPage.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,7 +69,6 @@ describe('DuplicateFinderPage', () => {
     await user.click(screen.getByTestId('btn-dup-scan'));
     expect(screen.getByTestId('dup-form-error')).toHaveTextContent('at least one folder');
     expect(api.current.calls).toHaveLength(0);
-    // the options sheet opened by itself
     await user.type(screen.getByTestId('dup-path-input'), '/d{Enter}');
     await user.type(screen.getByTestId('dup-exclude-input'), '/d/skip{Enter}');
     await user.click(screen.getByTestId('dup-match-name'));
@@ -107,15 +107,13 @@ describe('DuplicateFinderPage', () => {
     await user.click(b!);
     expect(a!.checked && b!.checked).toBe(true);
     expect(c!.disabled).toBe(true);
-    await user.click(c!); // ignored
+    await user.click(c!);
     expect(c!.checked).toBe(false);
     expect(screen.queryByTestId('dup-blocked')).not.toBeInTheDocument();
     expect(screen.getByTestId('btn-dup-delete')).toBeEnabled();
-    // the two-file group: one tick, then the other is locked
     const [n1, n2] = checks('g1');
     await user.click(n1!);
     expect(n2!.disabled).toBe(true);
-    // unticking frees the lock again
     await user.click(a!);
     expect(c!.disabled).toBe(false);
   });
@@ -185,7 +183,6 @@ describe('DuplicateFinderPage', () => {
     expect(api.current.paramsOf('duplicates.delete')).toEqual([
       { scanId: 'dup-1', paths: ['/d/a/photo.jpg', '/d/b/photo.jpg'] },
     ]);
-    // g0 has a single file left: it is no longer a duplicate group
     expect(screen.queryByTestId('dup-group-g0')).not.toBeInTheDocument();
     expect(screen.getByTestId('dup-group-g1')).toBeInTheDocument();
     expect(screen.getByTestId('btn-dup-delete')).toBeDisabled();

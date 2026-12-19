@@ -1,10 +1,4 @@
-//! Secure delete: irrecoverably overwrite and remove files.
-//!
-//! Methods:
-//! - `secure_delete.delete { paths: [..], passes? }` -> `{ results: [{path, ok, error?, bytes}], totalBytes }`
-//!
-//! Overwriting cannot be guaranteed on SSDs, journaling/copy-on-write filesystems or
-//! snapshotted volumes; it is best effort and documented as such in the UI.
+// Secure delete: irrecoverably overwrite and remove files.
 
 use rand::rngs::StdRng;
 use rand::{Rng, RngExt};
@@ -23,32 +17,24 @@ use crate::features::settings;
 use crate::job::{Job, ProgressEvent};
 use crate::safety::{self, io_message, ExcludeSet, SafeDeleter, Safety};
 
-/// Method names owned by this feature.
 pub const METHODS: &[&str] = &["secure_delete.delete"];
 
 pub fn register(r: &mut Registry) {
     r.add("secure_delete.delete", delete);
 }
 
-/// Overwrite chunk size.
 const CHUNK: usize = 1024 * 1024;
 
-/// One overwrite pass.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pattern {
-    /// The same byte everywhere.
     Byte(u8),
-    /// A byte sequence repeated across the whole file (phase continues across chunks).
     Bytes(Vec<u8>),
-    /// Fresh CSPRNG output.
     Random,
 }
 
-/// The overwrite schedule for a supported pass count (1, 3, 7 or 35). Any other value
-/// yields a single random pass; callers validate the count beforehand.
 pub fn overwrite_passes(passes: u32) -> Vec<Pattern> {
     match passes {
-        3 => vec![Pattern::Byte(0x00), Pattern::Byte(0xFF), Pattern::Random], // DoD 5220.22-M
+        3 => vec![Pattern::Byte(0x00), Pattern::Byte(0xFF), Pattern::Random],
         7 => {
             let mut v = vec![Pattern::Byte(0xFF), Pattern::Byte(0x00)];
             v.extend(std::iter::repeat_n(Pattern::Random, 5));
@@ -59,29 +45,27 @@ pub fn overwrite_passes(passes: u32) -> Vec<Pattern> {
     }
 }
 
-/// The 35-pass Gutmann schedule: 4 random, the 27 fixed patterns from the published
-/// table (passes 5-31, in order), 4 random.
 pub fn gutmann_patterns() -> Vec<Pattern> {
     let b = |v: &[u8]| Pattern::Bytes(v.to_vec());
     let mut v = Vec::with_capacity(35);
     v.extend(std::iter::repeat_n(Pattern::Random, 4));
     v.extend([
-        b(&[0x55, 0x55, 0x55]), // 5
-        b(&[0xAA, 0xAA, 0xAA]), // 6
-        b(&[0x92, 0x49, 0x24]), // 7
-        b(&[0x49, 0x24, 0x92]), // 8
-        b(&[0x24, 0x92, 0x49]), // 9
+        b(&[0x55, 0x55, 0x55]),
+        b(&[0xAA, 0xAA, 0xAA]),
+        b(&[0x92, 0x49, 0x24]),
+        b(&[0x49, 0x24, 0x92]),
+        b(&[0x24, 0x92, 0x49]),
     ]);
     for byte in 0..=0xFu8 {
-        v.push(Pattern::Byte(byte * 0x11)); // 10-25: 00, 11, 22, ... FF
+        v.push(Pattern::Byte(byte * 0x11));
     }
     v.extend([
-        b(&[0x92, 0x49, 0x24]), // 26
-        b(&[0x49, 0x24, 0x92]), // 27
-        b(&[0x24, 0x92, 0x49]), // 28
-        b(&[0x6D, 0xB6, 0xDB]), // 29
-        b(&[0xB6, 0xDB, 0x6D]), // 30
-        b(&[0xDB, 0x6D, 0xB6]), // 31
+        b(&[0x92, 0x49, 0x24]),
+        b(&[0x49, 0x24, 0x92]),
+        b(&[0x24, 0x92, 0x49]),
+        b(&[0x6D, 0xB6, 0xDB]),
+        b(&[0xB6, 0xDB, 0x6D]),
+        b(&[0xDB, 0x6D, 0xB6]),
     ]);
     v.extend(std::iter::repeat_n(Pattern::Random, 4));
     v
@@ -100,7 +84,6 @@ pub(crate) fn fill_chunk(buf: &mut [u8], pat: &Pattern, offset: u64, rng: &mut S
     }
 }
 
-/// Open an existing regular file for read+write without following symlinks.
 fn open_rw_nofollow(path: &Path) -> io::Result<File> {
     let lm = fs::symlink_metadata(path)?;
     if !lm.file_type().is_file() {
@@ -120,14 +103,12 @@ fn open_rw_nofollow(path: &Path) -> io::Result<File> {
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
-            // FILE_FLAG_OPEN_REPARSE_POINT: open a link itself instead of its target.
             o.custom_flags(0x0020_0000);
         }
         o.open(path)
     };
     let f = match open() {
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            // A read-only file we own can still be unlinked, so make it writable first.
             let mut perm = lm.permissions();
             #[cfg(unix)]
             {
@@ -153,7 +134,6 @@ fn open_rw_nofollow(path: &Path) -> io::Result<File> {
     Ok(f)
 }
 
-/// Write one full pass over `len` bytes, then fsync.
 fn write_pass(
     f: &mut File,
     len: u64,
@@ -175,8 +155,6 @@ fn write_pass(
     f.sync_all()
 }
 
-/// Overwrite the whole content of a regular file with a single `pattern` pass (no
-/// rename/unlink). Symlinks and non-regular files are refused. Returns the length.
 pub fn overwrite_file_in_place(path: &Path, pattern: &Pattern) -> io::Result<u64> {
     let mut f = open_rw_nofollow(path)?;
     let len = f.metadata()?.len();
@@ -193,7 +171,6 @@ fn random_name(len: usize) -> String {
         .collect()
 }
 
-/// Number of directory entries (names) pointing at this file; 1 where it cannot be told.
 pub fn link_count(meta: &fs::Metadata) -> u64 {
     #[cfg(unix)]
     {
@@ -207,11 +184,6 @@ pub fn link_count(meta: &fs::Metadata) -> u64 {
     }
 }
 
-/// Overwrite `path` with `passes` passes (each fsynced), rename it to a random name of
-/// the same length, truncate to zero and unlink. Refuses symlinks and non-regular
-/// files. Returns the number of bytes that were overwritten.
-///
-/// Cancellation is honoured between passes (the file then stays, partially overwritten).
 pub fn secure_delete_file(path: &Path, passes: u32, job: &Job) -> Result<u64> {
     let mut f = open_rw_nofollow(path).map_err(|e| {
         ApiError::from(io::Error::new(
@@ -221,7 +193,6 @@ pub fn secure_delete_file(path: &Path, passes: u32, job: &Job) -> Result<u64> {
     })?;
     let meta = f.metadata()?;
     if link_count(&meta) > 1 {
-        // Overwriting would destroy the content behind the file's other names too.
         return Err(ApiError::invalid_params(format!(
             "{}: the file has {} hard links; overwriting it would change the other names as well",
             path.display(),
@@ -256,7 +227,6 @@ pub fn secure_delete_file(path: &Path, passes: u32, job: &Job) -> Result<u64> {
         );
     }
 
-    // Hide the original name, then drop the content before unlinking.
     let mut current: PathBuf = path.to_path_buf();
     if let Some(parent) = path.parent() {
         for _ in 0..8 {
@@ -282,8 +252,6 @@ pub fn secure_delete_file(path: &Path, passes: u32, job: &Job) -> Result<u64> {
     Ok(len)
 }
 
-// ---------------------------------------------------------------- API
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DeleteParams {
@@ -305,7 +273,6 @@ fn valid_passes(p: u32) -> bool {
     matches!(p, 1 | 3 | 7 | 35)
 }
 
-/// Securely delete one user-selected path (file, symlink or directory tree).
 fn delete_one(
     ctx: &Ctx,
     safety: &Arc<Safety>,
@@ -333,8 +300,6 @@ fn delete_one(
     if !meta.file_type().is_dir() {
         return deleter.remove_file(&path).map_err(|e| e.message());
     }
-    // Directory tree: files first (securely), then directories bottom-up. Symlinks are
-    // unlinked, never followed; other filesystems are not entered.
     let mut bytes = 0u64;
     let mut failures: Vec<String> = Vec::new();
     for entry in WalkDir::new(&path)
@@ -501,8 +466,6 @@ mod tests {
     fn overwrite_in_place_reads_back_each_pattern() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("f.bin");
-        // Not a multiple of 3 nor of the chunk size, and > 1 chunk, so the repeating
-        // phase has to carry across chunk boundaries.
         let len = CHUNK + CHUNK / 2 + 7;
         fs::write(&p, vec![0x5Au8; len]).unwrap();
 
@@ -523,7 +486,6 @@ mod tests {
             assert!(got == expect, "pattern {pat:?} not written correctly");
         }
 
-        // Random: content changes and is not constant.
         fs::write(&p, vec![0u8; 4096]).unwrap();
         overwrite_file_in_place(&p, &Pattern::Random).unwrap();
         let got = fs::read(&p).unwrap();
@@ -622,7 +584,6 @@ mod tests {
         assert_eq!(r[3]["ok"], false);
         assert!(r[4]["error"].as_str().unwrap().contains("protected"));
         assert!(r[5]["error"].as_str().unwrap().contains("protected"));
-        // A file inside a protected folder is a legitimate explicit selection.
         assert_eq!(r[6]["ok"], true);
         assert!(!work.join("a.txt").exists());
         assert!(!work.join("tree").exists());
@@ -675,7 +636,6 @@ mod tests {
         assert!(!tree.exists());
         assert_eq!(fs::read(outside.join("keep.txt")).unwrap(), b"keep");
 
-        // A symlink given directly is removed as a link.
         let link = c.env.home.join("toplink");
         std::os::unix::fs::symlink(&outside, &link).unwrap();
         let out = dispatch(

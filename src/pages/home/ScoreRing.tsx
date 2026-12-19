@@ -1,3 +1,4 @@
+// Score ring for the home page.
 import { ringAriaLabel, scoreTone, type Tone } from '../../lib/health';
 
 const STROKE: Record<Tone, string> = {
@@ -14,11 +15,9 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 interface Props {
   score: number | null;
-  /** Dim the ring: it shows the previous scan, not a fresh one. */
   stale?: boolean;
 }
 
-/** Circular gauge of the 0..100 health score. The label is on the image, the number is decoration. */
 export function ScoreRing({ score, stale = false }: Props) {
   const tone = scoreTone(score);
   const pct = score === null ? 0 : Math.min(100, Math.max(0, score));

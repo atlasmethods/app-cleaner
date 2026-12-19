@@ -1,3 +1,4 @@
+// Registry cleaner helpers: issue groups, default categories and selection.
 import type { CategoryInfo, FixResult, Issue } from '../api/registry_cleaner';
 
 export interface IssueGroup {
@@ -5,7 +6,6 @@ export interface IssueGroup {
   issues: Issue[];
 }
 
-/** Issues grouped in the order of the category list; unknown categories go last. */
 export function groupIssues(issues: Issue[], categories: CategoryInfo[]): IssueGroup[] {
   const byId = new Map<string, Issue[]>();
   for (const i of issues) {
@@ -34,7 +34,6 @@ export function defaultCategories(categories: CategoryInfo[]): Set<string> {
   return new Set(categories.filter((c) => c.defaultSelected).map((c) => c.id));
 }
 
-/** Which issues start ticked: those of categories that are safe to fix without a second look. */
 export function preselectIssues(issues: Issue[], categories: CategoryInfo[]): Set<string> {
   const safe = new Set(categories.filter((c) => c.defaultSelected).map((c) => c.id));
   return new Set(issues.filter((i) => safe.has(i.category)).map((i) => i.id));
@@ -47,7 +46,6 @@ export function groupState(issues: Issue[], selected: Set<string>): CheckState {
   return n === 0 ? 'none' : n === issues.length ? 'all' : 'some';
 }
 
-/** Tick or untick every issue in `issues`. */
 export function setMany(selected: Set<string>, issues: Issue[], on: boolean): Set<string> {
   const next = new Set(selected);
   for (const i of issues) {
@@ -64,7 +62,6 @@ export function toggleOne(selected: Set<string>, id: string): Set<string> {
   return next;
 }
 
-/** Only ids that still exist in `issues` (after a re-scan). */
 export function pruneSelection(selected: Set<string>, issues: Issue[]): Set<string> {
   const ids = new Set(issues.map((i) => i.id));
   return new Set([...selected].filter((id) => ids.has(id)));
@@ -90,7 +87,6 @@ export function fixSummary(r: FixResult): string {
   return `${parts.join(', ')}.`;
 }
 
-/** Results of failed items with the issue text attached, for the result card. */
 export function failures(r: FixResult, issues: Issue[]): { id: string; description: string; error: string }[] {
   const byId = new Map(issues.map((i) => [i.id, i]));
   return r.results

@@ -1,3 +1,4 @@
+// Tests for registry.ts.
 import { describe, expect, it } from 'vitest';
 import type { CategoryInfo, FixResult, Issue } from '../api/registry_cleaner';
 import {

@@ -1,3 +1,4 @@
+// Nav rail component.
 import { NavLink } from 'react-router-dom';
 import { t } from '../i18n';
 import { TABS, TOOLS } from '../nav';
@@ -5,7 +6,6 @@ import { TABS, TOOLS } from '../nav';
 const linkBase =
   'flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium no-underline hover:bg-surface-2';
 
-/** Wide layout: the five tabs, with every Tools entry listed under Tools. */
 export function NavRail() {
   return (
     <nav

@@ -1,4 +1,4 @@
-/** Wide two-pane layout, compact mode, theme, and the File Shredder. */
+// Wide two-pane layout, compact mode, theme, and the File Shredder.
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { callApi, expect, test } from './fixtures';
@@ -6,8 +6,6 @@ import { auditPage, auditProblems, contrastProblems } from './helpers/audit';
 import { ALL_ROUTES, TOOL_TILES } from './helpers/routes';
 
 test.skip(process.platform !== 'linux', 'uses the Linux layout of the fake machine');
-
-// ---------------------------------------------------------------- wide layout
 
 test.describe('wide layout (1280x800)', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
@@ -19,7 +17,6 @@ test.describe('wide layout (1280x800)', () => {
     await expect(app.getByTestId('navrail')).toBeVisible();
     await expect(app.getByTestId('tabbar')).toHaveCount(0);
     await expect(app.locator('[data-layout="wide"]')).toHaveCount(1);
-    // the five tabs and every tool are reachable from the rail
     for (const id of ['home', 'clean', 'tools', 'performance', 'settings']) {
       await expect(app.getByTestId('navrail').getByTestId(`tab-${id}`)).toBeVisible();
     }
@@ -27,14 +24,13 @@ test.describe('wide layout (1280x800)', () => {
     const widths = await app.getByTestId('page-home').evaluate((el) => el.getBoundingClientRect().width);
     expect(widths).toBeLessThanOrEqual(720);
     expect(widths).toBeGreaterThan(400);
-    // centred between the rail and the right edge
     const rail = (await app.getByTestId('navrail').boundingBox())!;
     const page = (await app.getByTestId('page-home').boundingBox())!;
     expect(page.x).toBeGreaterThan(rail.x + rail.width);
     await app.getByTestId('rail-wiper').click();
     await expect(app.getByTestId('page-wiper')).toBeVisible();
     await expect(app.getByTestId('rail-wiper')).toHaveAttribute('aria-current', 'page');
-    await expect(app.getByTestId('navrail').getByTestId('tab-tools')).toHaveAttribute('aria-current', 'page'); // its parent tab
+    await expect(app.getByTestId('navrail').getByTestId('tab-tools')).toHaveAttribute('aria-current', 'page');
     await app.getByTestId('appbar-back').click();
     await expect(app.getByTestId('page-tools')).toBeVisible();
   });
@@ -66,7 +62,6 @@ test.describe('wide layout (1280x800)', () => {
     await expect(app.getByTestId('navrail')).toHaveCount(0);
     const w = await app.locator('[data-layout="compact"]').evaluate((el) => el.getBoundingClientRect().width);
     expect(w).toBeLessThanOrEqual(480);
-    // persisted on the server (survives a browser that forgot localStorage)
     await expect.poll(async () => (await callApi<{ compactMode: boolean }>(appServer(app), 'settings.get')).compactMode).toBe(true);
     await app.evaluate(() => window.localStorage.clear());
     await app.reload();
@@ -90,7 +85,6 @@ test.describe('wide layout (1280x800)', () => {
   }
 });
 
-// Helper: the server info is not passed around; read it back from the page's own origin + token.
 function appServer(page: import('@playwright/test').Page) {
   const origin = new URL(page.url()).origin;
   return { origin, token: currentToken, url: origin, dir: '' };
@@ -99,8 +93,6 @@ let currentToken = '';
 test.beforeEach(async ({ server }) => {
   currentToken = server.token;
 });
-
-// ---------------------------------------------------------------- theme
 
 test.describe('theme', () => {
   test.beforeEach(({}, info) => {
@@ -117,20 +109,17 @@ test.describe('theme', () => {
     await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
     const dark = await bg(app);
     expect(dark).not.toBe(light);
-    // persisted in the settings file, so a fresh profile (no localStorage) gets it too
     await expect.poll(async () => (await callApi<{ theme: string }>(appServer(app), 'settings.get')).theme).toBe('dark');
     await app.evaluate(() => window.localStorage.clear());
     await app.reload();
     await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
     expect(await bg(app)).toBe(dark);
 
-    // light override beats an OS that prefers dark
     await app.emulateMedia({ colorScheme: 'dark' });
     await app.getByTestId('tab-settings').click();
     await app.getByTestId('theme-light').click();
     expect(await bg(app)).toBe(light);
 
-    // system: no override, and it tracks prefers-color-scheme while the page is open
     await app.getByTestId('theme-system').click();
     await expect(app.locator('html')).not.toHaveAttribute('data-theme', /.+/);
     expect(await bg(app)).toBe(dark);
@@ -141,8 +130,6 @@ test.describe('theme', () => {
   });
 });
 
-// ---------------------------------------------------------------- File Shredder
-
 test.describe('File Shredder', () => {
   test('shreds a file and a folder, refuses protected paths, reports each path', async ({ app, sandbox }) => {
     const file = path.join(sandbox.home, 'shred-me.txt');
@@ -151,20 +138,18 @@ test.describe('File Shredder', () => {
     writeFileSync(file, Buffer.alloc(300_000, 0x41));
     writeFileSync(path.join(dir, 'a.bin'), 'secret');
     writeFileSync(path.join(dir, 'sub', 'b.bin'), 'secret too');
-    const protectedPath = sandbox.home; // the home folder itself is never shredded
+    const protectedPath = sandbox.home;
 
     await app.getByTestId('tab-tools').click();
     await app.getByTestId('tile-shredder').click();
     await expect(app.getByTestId('page-shredder')).toBeVisible();
     await expect(app.getByTestId('btn-shredder-start')).toBeDisabled();
 
-    // a relative path is rejected before anything is sent
     await app.getByTestId('shredder-input').fill('relative/file.txt');
     await app.getByTestId('shredder-add').click();
     await expect(app.getByTestId('shredder-input-error')).toContainText('absolute');
     await expect(app.getByTestId('shredder-item')).toHaveCount(0);
 
-    // several pasted at once
     await app.getByTestId('shredder-input').fill(`${file}\n"${dir}"\n${protectedPath}\n${file}`);
     await app.getByTestId('shredder-add').click();
     await expect(app.getByTestId('shredder-item')).toHaveCount(3);
@@ -174,9 +159,8 @@ test.describe('File Shredder', () => {
     await app.getByTestId('btn-shredder-start').click();
     const confirm = app.getByTestId('confirm-sheet-confirm');
     await expect(confirm).toBeDisabled();
-    await app.getByTestId('confirm-sheet-input').fill('shred'); // case matters
+    await app.getByTestId('confirm-sheet-input').fill('shred');
     await expect(confirm).toBeDisabled();
-    // nothing happened yet
     expect(existsSync(file)).toBe(true);
     await app.getByTestId('confirm-sheet-input').fill('SHRED');
     await expect(confirm).toBeEnabled();
@@ -190,7 +174,6 @@ test.describe('File Shredder', () => {
     expect(existsSync(file)).toBe(false);
     expect(existsSync(dir)).toBe(false);
     expect(statSync(protectedPath).isDirectory()).toBe(true);
-    // only the failed path stays in the list
     await expect(app.getByTestId('shredder-item')).toHaveCount(1);
     await expect(app.getByTestId('shredder-item')).toContainText(protectedPath);
   });
@@ -207,7 +190,6 @@ test.describe('File Shredder', () => {
     await app.keyboard.press('Escape');
     await expect(app.getByRole('dialog')).toHaveCount(0);
     expect(existsSync(file)).toBe(true);
-    // removing the entry from the list
     await app.getByRole('button', { name: `Remove ${file}` }).click();
     await expect(app.getByTestId('shredder-item')).toHaveCount(0);
     await callApi(server, 'settings.reset');
